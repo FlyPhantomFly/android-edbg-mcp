@@ -3,28 +3,48 @@
 #
 # The MCP HTTP server runs ON the Android device (root); the host only sees it
 # through an adb port-forward. This script fixes both halves:
-#   1. push bin/eDBG_v2.3.0 to the device if /data/local/tmp/eDBG is missing or stale
-#   2. start `eDBG --mcp --prefer uprobe` on the device if it is not already running
-#   3. adb forward tcp:19810 -> tcp:19810
+#   1. push the local eDBG build when /data/local/tmp/eDBG is missing
+#      (EDBG_FORCE_PUSH=1 also replaces a differing device copy)
+#   2. start `eDBG --mcp --prefer uprobe` on the device if it is not running
+#   3. adb forward tcp:$PORT -> tcp:$PORT
 #   4. verify the endpoint with a JSON-RPC initialize (POST — a plain GET opens
 #      a long-lived SSE stream that never completes)
 #
 # With no phone attached it exits 0 after a [skip] note, so a systemd oneshot
-# stays green when the device is unplugged. Set EDBG_WAIT=<seconds> to have it
-# wait for the phone to show up (the systemd unit sets EDBG_WAIT=10).
+# stays green when the device is unplugged. Set EDBG_WAIT=<seconds> to wait
+# for the phone to appear (the restore unit sets EDBG_WAIT=10).
+#
+# Environment:
+#   EDBG_PORT        MCP port on both sides (default 19810)
+#   EDBG_BIN         local binary to deploy (default bin/eDBG_v2.3.0)
+#   EDBG_FORCE_PUSH  1 = overwrite a differing device binary
+#   EDBG_WAIT        seconds to wait for a device (default 0)
 set -euo pipefail
 
-PORT=19810
+PORT="${EDBG_PORT:-19810}"
 DEVICE_BIN=/data/local/tmp/eDBG
 URL="http://127.0.0.1:${PORT}/mcp"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOCAL_BIN="${REPO_DIR}/bin/eDBG_v2.3.0"
+LOCAL_BIN="${EDBG_BIN:-${REPO_DIR}/bin/eDBG_v2.3.0}"
 EDBG_WAIT="${EDBG_WAIT:-0}"
 
 ADB="$(command -v adb || true)"
 [ -n "${ADB}" ] || ADB="${HOME}/Android/Sdk/platform-tools/adb"
 [ -x "${ADB}" ] || { echo "[FAIL] adb not found (looked in PATH and ~/Android/Sdk/platform-tools)" >&2; exit 1; }
-[ -f "${LOCAL_BIN}" ] || { echo "[FAIL] ${LOCAL_BIN} missing" >&2; exit 1; }
+command -v curl >/dev/null 2>&1 || { echo "[FAIL] curl not found (needed for the endpoint check)" >&2; exit 1; }
+[ -f "${LOCAL_BIN}" ] || { echo "[FAIL] ${LOCAL_BIN} missing (set EDBG_BIN to another build)" >&2; exit 1; }
+
+case "${EDBG_WAIT}" in
+  ''|*[!0-9]*) echo "[warn] EDBG_WAIT='${EDBG_WAIT}' is not a whole number; using 0" >&2; EDBG_WAIT=0 ;;
+esac
+
+case "${PORT}" in
+  ''|*[!0-9]*) echo "[FAIL] EDBG_PORT must be a number, got '${PORT}'" >&2; exit 1 ;;
+esac
+if [ "${#PORT}" -gt 5 ] || [ "${PORT}" -lt 1 ] || [ "${PORT}" -gt 65535 ]; then
+  echo "[FAIL] EDBG_PORT must be between 1 and 65535, got ${PORT}" >&2
+  exit 1
+fi
 
 device_up() { "${ADB}" devices 2>/dev/null | awk 'NR>1 && $2=="device"{f=1} END{exit !f}'; }
 
@@ -41,43 +61,53 @@ done
 SERIAL="$("${ADB}" get-serialno 2>/dev/null || echo '?')"
 
 # 1) device-side binary -------------------------------------------------------
-# EDBG_BIN overrides the local binary to deploy; EDBG_FORCE_PUSH=1 overwrites
-# a differing device binary (md5 mismatch alone does NOT clobber manual deploys).
-local_bin="${EDBG_BIN:-${REPO_DIR}/bin/eDBG_v2.3.0}"
+# A differing device binary is left alone by default: it may have been deployed
+# on purpose. EDBG_FORCE_PUSH=1 replaces it; EDBG_BIN selects another local build.
 remote_md5="$("${ADB}" shell "su -c 'md5sum ${DEVICE_BIN}'" 2>/dev/null | awk '{print $1}' || true)"
-local_md5="$(md5sum "${local_bin}" 2>/dev/null | awk '{print $1}')"
+local_md5="$(md5sum "${LOCAL_BIN}" 2>/dev/null | awk '{print $1}')"
 if [ -z "${remote_md5}" ]; then
-  echo "[..] pushing eDBG binary to ${DEVICE_BIN} (missing on device)"
-  "${ADB}" push "${local_bin}" "${DEVICE_BIN}" >/dev/null
-  "${ADB}" shell "su -c 'chmod 755 ${DEVICE_BIN}'"
+  echo "[..] pushing ${LOCAL_BIN##*/} to ${DEVICE_BIN} (missing on device)"
+  "${ADB}" push "${LOCAL_BIN}" "${DEVICE_BIN}" >/dev/null
+  "${ADB}" shell "su -c 'chmod 755 ${DEVICE_BIN}'" >/dev/null
 elif [ "${remote_md5}" != "${local_md5}" ]; then
   if [ "${EDBG_FORCE_PUSH:-0}" = "1" ]; then
-    echo "[..] pushing eDBG binary (EDBG_FORCE_PUSH=1)"
-    "${ADB}" push "${local_bin}" "${DEVICE_BIN}" >/dev/null
-    "${ADB}" shell "su -c 'chmod 755 ${DEVICE_BIN}'"
+    echo "[..] pushing ${LOCAL_BIN##*/} (EDBG_FORCE_PUSH=1)"
+    "${ADB}" push "${LOCAL_BIN}" "${DEVICE_BIN}" >/dev/null
+    "${ADB}" shell "su -c 'chmod 755 ${DEVICE_BIN}'" >/dev/null
   else
-    echo "[warn] device eDBG binary differs from ${local_bin##*/} — keeping device binary"
+    echo "[warn] device eDBG binary differs from ${LOCAL_BIN##*/}; keeping the device copy"
     echo "       (set EDBG_FORCE_PUSH=1 to overwrite)"
   fi
 else
-  echo "[ok] eDBG binary on device matches ${local_bin##*/}"
+  echo "[ok] eDBG binary on device matches ${LOCAL_BIN##*/}"
 fi
 
 # 2) device-side daemon -------------------------------------------------------
-if "${ADB}" shell "su -c 'ps -A'" 2>/dev/null | grep -q "[e]DBG"; then
-  echo "[ok] eDBG daemon already running on device (${SERIAL})"
+# pidof avoids parsing `ps` output, which can hang or short-circuit under
+# pipefail (ps ... | grep -q exits early and may SIGPIPE the writer).
+device_pid() {
+  "${ADB}" shell "su -c 'pidof eDBG'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}'
+}
+
+pid="$(device_pid || true)"
+if [ -n "${pid}" ]; then
+  echo "[ok] eDBG daemon already running on device (${SERIAL}, pid ${pid})"
 else
   echo "[..] starting eDBG --mcp --prefer uprobe on device (root, detached)"
-  # --prefer uprobe is REQUIRED on this ROM: without it the daemon defaults to
-  # PREFER_PERF and arms a kernel-wide kprobe on perf_output_sample whose
+  # --prefer uprobe is explicit on purpose. v2.3.0's --mcp already selects
+  # ALL_UPROBE (main.go), but older builds did not; without uprobe preference
+  # the daemon can arm a kernel-wide kprobe on perf_output_sample whose
   # bpf_send_signal(19) SIGSTOPs ANY process generating perf events (ColorOS
   # perf framework profiles shell activity) — every adb shell freezes at exit.
-  # Upstream bug: --mcp does NOT actually force uprobe preference despite the
-  # README claiming it does (EnableMCPMode only suppresses output).
-  "${ADB}" shell "su -c 'nohup ${DEVICE_BIN} --mcp --prefer uprobe </dev/null >/data/local/tmp/edbg_mcp.log 2>&1 &'"
-  sleep 3
-  if "${ADB}" shell "su -c 'ps -A'" 2>/dev/null | grep -q "[e]DBG"; then
-    echo "[ok] eDBG daemon started on device"
+  "${ADB}" shell "su -c 'nohup ${DEVICE_BIN} --mcp --prefer uprobe --mcp-port ${PORT} </dev/null >/data/local/tmp/edbg_mcp.log 2>&1 &'"
+  pid=""
+  for _ in 1 2 3 4 5; do
+    sleep 1
+    pid="$(device_pid || true)"
+    if [ -n "${pid}" ]; then break; fi
+  done
+  if [ -n "${pid}" ]; then
+    echo "[ok] eDBG daemon started on device (pid ${pid})"
   else
     echo "[FAIL] daemon did not start; device log:" >&2
     "${ADB}" shell "su -c 'cat /data/local/tmp/edbg_mcp.log'" >&2 || true
@@ -86,18 +116,22 @@ else
 fi
 
 # 3) host-side adb forward ----------------------------------------------------
-"${ADB}" forward "tcp:${PORT}" "tcp:${PORT}"
+"${ADB}" forward "tcp:${PORT}" "tcp:${PORT}" >/dev/null
 echo "[ok] adb forward tcp:${PORT} -> tcp:${PORT} (${SERIAL})"
 
 # 4) verify -------------------------------------------------------------------
 code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' -X POST \
   -H 'Content-Type: application/json' -H 'Accept: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"edbg-restore","version":"0"}}}' \
-  "${URL}" || echo 000)"
+  "${URL}")" || code=000
 if [ "${code}" = "200" ]; then
   echo "[ok] MCP endpoint reachable at ${URL}"
-  echo "     reconnect the client: /mcps to check, /reload (or restart) to retry"
+  echo "     reconnect the client: /mcps to check, opencode reload (or restart) to retry"
 else
   echo "[FAIL] ${URL} not reachable from host (HTTP ${code})" >&2
+  if [ -n "${pid:-}" ]; then
+    echo "       eDBG is running (pid ${pid}); if it was started with other flags or another port, stop it:" >&2
+    echo "       adb shell \"su -c 'pkill eDBG'\"" >&2
+  fi
   exit 1
 fi

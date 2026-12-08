@@ -7,6 +7,8 @@ Type=oneshot
 # Give the phone a moment to show up after boot; the script exits 0 with a
 # [skip] note when no device is attached, so the unit stays green either way.
 Environment=EDBG_WAIT=10
+# For a non-default port, add Environment=EDBG_PORT=<port> here.
+# Assumes the repo is cloned at ~/github/android-edbg-mcp. Edit if it is not.
 ExecStart=%h/github/android-edbg-mcp/restore.sh
 
 [Install]
