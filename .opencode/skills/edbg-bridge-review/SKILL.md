@@ -1,0 +1,150 @@
+---
+name: edbg-bridge-review
+description: Review or audit this repo before trusting a change or a release. Use when asked to code-review the scripts, systemd units, binaries, or docs; to check for stale claims; to verify the bridge end to end; or to find regressions in restore.sh, edbg-bridge-check.sh, unfreeze.sh, or usage.md.
+---
+
+# eDBG bridge review
+
+Review the repo as it ships: three shell scripts, three systemd units, two
+binaries, and the docs. The goal is evidence, not a style pass.
+
+Stay read-only unless the user asks for fixes. A live debug session belongs to
+another client: safe MCP calls are `status`, `tools/list`, and
+`resources/read`. Do not call `attach`, `run`, `continue`, `quit`, `break`, or
+the stopped-only tools during a review.
+
+## Ground truth
+
+- `restore.sh` is the bring-up contract: push only when missing, start with
+  `--mcp --prefer uprobe`, forward, require HTTP 200.
+- `usage.md` tool tables must match `tools/list`. The server's
+  `edbg://guide/mcp` resource is authoritative for tool policy.
+- The device binary loads on the test device; the host installer is a separate
+  program and does not need to run there.
+- The installer's OpenCode template writes the older flat `mcp.<name>` shape.
+  OpenCode V2 documents `mcp.servers.<name>`; v2.4.5 still loaded the flat form
+  here, so test rather than assuming it is ignored.
+- Upstream is ShinoLeah/eDBG. The release asset is a bare ELF, not a zip.
+  Tag `v2.3.0` is commit `00063c9`.
+- The known local bugs are BTF pairing (release build) and the kernel-wide
+  perf kprobe that SIGSTOPs unrelated processes when a hardware/perf
+  breakpoint is used (`PREFER_PERF` fallback or `--prefer hardware`).
+
+## Static checks
+
+```bash
+bash -n restore.sh edbg-bridge-check.sh
+sh -n unfreeze.sh
+systemd-analyze --user verify systemd/*.service systemd/*.timer
+git ls-files -s
+file bin/*
+go version -m bin/eDBG_v2.3.0
+```
+
+`bin/edbg-mcp-install_linux_arm64` must be mode `100755`; a `644` file makes
+any direct `./bin/...` invocation fail with "permission denied". Scripts must
+be `100755`. The eDBG binary may stay `644` because `restore.sh` pushes and
+chmods it on the device.
+
+If shellcheck is installed, run it. If not, check these traps by hand:
+
+- `set -o pipefail` plus `grep -q` can invert a successful match: grep exits
+  early, the writer gets SIGPIPE, and the pipeline fails. Prefer `pidof` or
+  capture the output before matching.
+- `code="$(curl ... -w '%{http_code}' || echo 000)"` prints two codes
+  (`000000`) on a refused connection. Use `code="$(curl ...)" || code=000`.
+- A watchdog that tests only curl's exit status treats HTTP 404/500 as
+  healthy. Require 200.
+- `EDBG_PORT` must be honored by both the watchdog and `restore.sh`, and
+  `restore.sh` must pass `--mcp-port` when it starts a daemon. Reject a
+  non-numeric or out-of-range port before running adb or curl.
+- A `while read` loop fed by a pipe runs in a subshell; counters updated
+  inside it are lost.
+- `set -e` does not exit on a failed command inside an `if`/`||` context, but
+  it does inside a bare pipeline. Check every ambiguous command substitution.
+- Quoting through `adb shell "su -c '...'"` needs attention: the host shell
+  expands the outer string, the device shell parses the inner one.
+
+## Runtime checks that do not disturb a session
+
+```bash
+adb devices
+adb shell "su -c 'pidof eDBG'"
+adb shell "su -c 'md5sum /data/local/tmp/eDBG'"
+md5sum bin/eDBG_v2.3.0
+adb shell "su -c 'tr \"\\0\" \" \" < /proc/<pid>/cmdline; echo'"
+adb forward --list
+```
+
+The command line must contain `--mcp --prefer uprobe` and the requested port.
+`md5sum` should match unless a deliberate different build is deployed.
+
+Endpoint probe (safe; it creates an MCP session but changes no debug state):
+
+```bash
+curl -sS -m 5 -D /tmp/edbg.h -o /dev/null -w '%{http_code}\n' -X POST \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"review","version":"0"}}}' \
+  http://127.0.0.1:19810/mcp
+```
+
+Use the returned `Mcp-Session-Id` for `notifications/initialized`, then
+`tools/list` and `resources/read`. Compare the tool names, `timeout_ms`
+descriptions, and `quit`/`continue` restrictions with `usage.md`.
+
+Watchdog repair test:
+
+```bash
+adb forward --remove tcp:19810
+./edbg-bridge-check.sh
+curl ... initialize ...   # expect 200 again
+```
+
+`edbg-bridge-check.sh` should exit silently on 200 and run `restore.sh` only
+when the probe is down. A 404 from a mock server must trigger a repair, not a
+silent exit.
+
+## Doc checks
+
+- OpenCode V2's documented config is `mcp.servers.<name>`, and `opencode mcp
+  add` writes that shape. The flat `mcp.<name>` + `enabled` form is older and
+  still loaded on v2.4.5 here, but it is not the current recommendation.
+- In v2.3.0, `--mcp` sets `prefer = "uprobe"` in `main.go`; upstream's claim
+  is correct for that tag. `restore.sh` should still pass `--prefer uprobe`
+  explicitly. Do not repeat the old “upstream is wrong” claim, which came from
+  reading `EnableMCPMode` and missing the assignment in `main.go`.
+- `quit` requires `attach`; it is not "always available". `run` requires an
+  enabled breakpoint. `continue` is unavailable before the first `run`.
+- Waits are capped at 90000 ms, default and max.
+- The checked-in installer is Linux aarch64 and is the upstream v2.3.0 asset.
+  The docs must not imply it runs on a plain x86-64 host; this host works only
+  because aarch64 binfmt emulation is configured.
+- The installer's OpenCode template writes flat `mcp.<name>`. The docs must
+  recommend `opencode mcp add` or `mcp.servers` for OpenCode V2 rather than
+  relying on the installer template.
+- The release asset is a binary, not a zip.
+- Every fenced command should be runnable as written from the repo root.
+  Check paths, executable bits, and systemd `ExecStart` paths.
+- No claim should outlive its build: hashes, tag/commit, device model, and
+  kernel config are all build-specific.
+
+## Security checks
+
+- The unauthenticated MCP server binds `0.0.0.0` on the phone's MCP port
+  (19810 by default). Confirm whether the phone's LAN address is reachable; if
+  it is, the README/usage must warn about it.
+- `adb forward` is loopback on the host (`ss -ltnp | grep 19810` should show
+  `127.0.0.1`) and does not restrict the device.
+- Binaries are large executable blobs: compare hashes with the release asset
+  when provenance matters, and never add secrets or tokens to config examples.
+- A firewall mitigation must not break the adb path. Test loopback and LAN
+  separately, then remove the test rule.
+
+## Report
+
+Lead with findings, each with severity, file and line, and the command/output
+that proves it. Separate confirmed bugs, stale docs, and risks. Say explicitly
+which checks were observed on the device and which were only static. If you
+fixed something, re-run the full static plus runtime list and include the
+results; do not describe a fix as verified without the output.
