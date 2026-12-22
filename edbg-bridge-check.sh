@@ -16,15 +16,24 @@ URL="http://127.0.0.1:${PORT}/mcp"
 
 command -v curl >/dev/null 2>&1 || { echo "[FAIL] curl not found (needed for the endpoint probe)" >&2; exit 1; }
 
-code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' -X POST \
+HDRS="$(mktemp)" || exit 1
+trap 'rm -f "${HDRS}"' EXIT
+code="$(curl -sS -m 5 -D "${HDRS}" -o /dev/null -w '%{http_code}' -X POST \
     -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' \
     -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"watchdog","version":"0"}}}' \
     "${URL}" 2>/dev/null)" || code=000
+
+# The server never expires sessions, so drop the one the probe created.
+sid="$(tr -d '\r' <"${HDRS}" | awk 'tolower($1)=="mcp-session-id:"{print $2}')"
+if [ -n "${sid}" ]; then
+  curl -s -m 5 -o /dev/null -X DELETE -H "Mcp-Session-Id: ${sid}" "${URL}" || true
+fi
 
 if [ "${code}" = "200" ]; then
   exit 0
 fi
 
 echo "[..] ${URL} returned HTTP ${code} — running restore.sh"
+rm -f "${HDRS}"
 exec "${REPO_DIR}/restore.sh"

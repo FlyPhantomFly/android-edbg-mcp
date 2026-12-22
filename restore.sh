@@ -19,6 +19,8 @@
 #   EDBG_BIN         local binary to deploy (default bin/eDBG_v2.3.0)
 #   EDBG_FORCE_PUSH  1 = overwrite a differing device binary
 #   EDBG_WAIT        seconds to wait for a device (default 0)
+#   ANDROID_SERIAL   device to use; required when several are attached
+#   ADB_TIMEOUT      seconds allowed per adb call (default 20; pushes get 120)
 set -euo pipefail
 
 PORT="${EDBG_PORT:-19810}"
@@ -46,7 +48,15 @@ if [ "${#PORT}" -gt 5 ] || [ "${PORT}" -lt 1 ] || [ "${PORT}" -gt 65535 ]; then
   exit 1
 fi
 
-device_up() { "${ADB}" devices 2>/dev/null | awk 'NR>1 && $2=="device"{f=1} END{exit !f}'; }
+# Every adb call is bounded: a frozen adb shell must not hang the watchdog.
+adb_t() { timeout "${ADB_TIMEOUT:-20}" "${ADB}" "$@"; }
+
+# Serials in state "device"; only the pinned one when ANDROID_SERIAL is set.
+ready_serials() {
+  adb_t devices 2>/dev/null \
+    | awk -v want="${ANDROID_SERIAL:-}" 'NR>1 && $2=="device" && (want=="" || $1==want){print $1}'
+}
+device_up() { [ -n "$(ready_serials)" ]; }
 
 # 0) wait a little for the phone, then bail out cleanly if there is none ------
 waited=0
@@ -58,22 +68,41 @@ until device_up; do
   sleep 2
   waited=$((waited + 2))
 done
-SERIAL="$("${ADB}" get-serialno 2>/dev/null || echo '?')"
+SERIALS="$(ready_serials)"
+if [ "$(printf '%s\n' "${SERIALS}" | wc -l)" -ne 1 ]; then
+  echo "[FAIL] several adb devices attached; set ANDROID_SERIAL to one of:" >&2
+  printf '         %s\n' ${SERIALS} >&2
+  exit 1
+fi
+SERIAL="${SERIALS}"
+export ANDROID_SERIAL="${SERIAL}"
+
+# Without this check a denied su looks like "binary missing" and the push below
+# would overwrite a deliberately deployed device build.
+if [ "$(adb_t shell "su -c 'id -u'" 2>/dev/null | tr -d '\r')" != "0" ]; then
+  echo "[FAIL] no root on ${SERIAL} (su denied or timed out)" >&2
+  exit 1
+fi
 
 # 1) device-side binary -------------------------------------------------------
 # A differing device binary is left alone by default: it may have been deployed
 # on purpose. EDBG_FORCE_PUSH=1 replaces it; EDBG_BIN selects another local build.
-remote_md5="$("${ADB}" shell "su -c 'md5sum ${DEVICE_BIN}'" 2>/dev/null | awk '{print $1}' || true)"
+# "missing" is reported explicitly so a failed or timed-out read is not mistaken
+# for an absent file.
+remote_md5="$(adb_t shell "su -c '[ -e ${DEVICE_BIN} ] && md5sum ${DEVICE_BIN} || echo missing'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}' || true)"
 local_md5="$(md5sum "${LOCAL_BIN}" 2>/dev/null | awk '{print $1}')"
 if [ -z "${remote_md5}" ]; then
+  echo "[FAIL] could not read ${DEVICE_BIN} on ${SERIAL} (adb failed or timed out)" >&2
+  exit 1
+elif [ "${remote_md5}" = "missing" ]; then
   echo "[..] pushing ${LOCAL_BIN##*/} to ${DEVICE_BIN} (missing on device)"
-  "${ADB}" push "${LOCAL_BIN}" "${DEVICE_BIN}" >/dev/null
-  "${ADB}" shell "su -c 'chmod 755 ${DEVICE_BIN}'" >/dev/null
+  ADB_TIMEOUT=120 adb_t push "${LOCAL_BIN}" "${DEVICE_BIN}" >/dev/null
+  adb_t shell "su -c 'chmod 755 ${DEVICE_BIN}'" >/dev/null
 elif [ "${remote_md5}" != "${local_md5}" ]; then
   if [ "${EDBG_FORCE_PUSH:-0}" = "1" ]; then
     echo "[..] pushing ${LOCAL_BIN##*/} (EDBG_FORCE_PUSH=1)"
-    "${ADB}" push "${LOCAL_BIN}" "${DEVICE_BIN}" >/dev/null
-    "${ADB}" shell "su -c 'chmod 755 ${DEVICE_BIN}'" >/dev/null
+    ADB_TIMEOUT=120 adb_t push "${LOCAL_BIN}" "${DEVICE_BIN}" >/dev/null
+    adb_t shell "su -c 'chmod 755 ${DEVICE_BIN}'" >/dev/null
   else
     echo "[warn] device eDBG binary differs from ${LOCAL_BIN##*/}; keeping the device copy"
     echo "       (set EDBG_FORCE_PUSH=1 to overwrite)"
@@ -86,7 +115,7 @@ fi
 # pidof avoids parsing `ps` output, which can hang or short-circuit under
 # pipefail (ps ... | grep -q exits early and may SIGPIPE the writer).
 device_pid() {
-  "${ADB}" shell "su -c 'pidof eDBG'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}'
+  adb_t shell "su -c 'pidof eDBG'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}'
 }
 
 pid="$(device_pid || true)"
@@ -94,12 +123,12 @@ if [ -n "${pid}" ]; then
   echo "[ok] eDBG daemon already running on device (${SERIAL}, pid ${pid})"
 else
   echo "[..] starting eDBG --mcp --prefer uprobe on device (root, detached)"
-  # --prefer uprobe is explicit on purpose. v2.3.0's --mcp already selects
-  # ALL_UPROBE (main.go), but older builds did not; without uprobe preference
-  # the daemon can arm a kernel-wide kprobe on perf_output_sample whose
+  # --prefer uprobe is explicit on purpose. v2.3.0's --mcp already forces
+  # ALL_UPROBE (main.go), but a later build might not; without uprobe preference
+  # eDBG can arm a kernel-wide kprobe on perf_output_sample whose
   # bpf_send_signal(19) SIGSTOPs ANY process generating perf events (ColorOS
   # perf framework profiles shell activity) — every adb shell freezes at exit.
-  "${ADB}" shell "su -c 'nohup ${DEVICE_BIN} --mcp --prefer uprobe --mcp-port ${PORT} </dev/null >/data/local/tmp/edbg_mcp.log 2>&1 &'"
+  adb_t shell "su -c 'nohup ${DEVICE_BIN} --mcp --prefer uprobe --mcp-port ${PORT} </dev/null >/data/local/tmp/edbg_mcp.log 2>&1 &'"
   pid=""
   for _ in 1 2 3 4 5; do
     sleep 1
@@ -110,20 +139,27 @@ else
     echo "[ok] eDBG daemon started on device (pid ${pid})"
   else
     echo "[FAIL] daemon did not start; device log:" >&2
-    "${ADB}" shell "su -c 'cat /data/local/tmp/edbg_mcp.log'" >&2 || true
+    adb_t shell "su -c 'cat /data/local/tmp/edbg_mcp.log'" >&2 || true
     exit 1
   fi
 fi
 
 # 3) host-side adb forward ----------------------------------------------------
-"${ADB}" forward "tcp:${PORT}" "tcp:${PORT}" >/dev/null
+adb_t forward "tcp:${PORT}" "tcp:${PORT}" >/dev/null
 echo "[ok] adb forward tcp:${PORT} -> tcp:${PORT} (${SERIAL})"
 
 # 4) verify -------------------------------------------------------------------
-code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' -X POST \
+HDRS="$(mktemp)"
+trap 'rm -f "${HDRS}"' EXIT
+code="$(curl -sS -m 5 -D "${HDRS}" -o /dev/null -w '%{http_code}' -X POST \
   -H 'Content-Type: application/json' -H 'Accept: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"edbg-restore","version":"0"}}}' \
   "${URL}")" || code=000
+# The server never expires sessions, so drop the one the probe created.
+sid="$(tr -d '\r' <"${HDRS}" | awk 'tolower($1)=="mcp-session-id:"{print $2}')"
+if [ -n "${sid}" ]; then
+  curl -s -m 5 -o /dev/null -X DELETE -H "Mcp-Session-Id: ${sid}" "${URL}" || true
+fi
 if [ "${code}" = "200" ]; then
   echo "[ok] MCP endpoint reachable at ${URL}"
   echo "     reconnect the client: /mcps to check, opencode reload (or restart) to retry"

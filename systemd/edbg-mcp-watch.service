@@ -5,6 +5,11 @@ Description=eDBG MCP bridge watchdog (probe port, restore when down)
 
 [Service]
 Type=oneshot
+# oneshot units have no start timeout by default; one hung adb call would
+# otherwise block every later run.
+TimeoutStartSec=180
+# With a second device or emulator attached, pin the phone:
+# Environment=ANDROID_SERIAL=<serial>
 # For a non-default port, add Environment=EDBG_PORT=<port> here too.
 # Assumes the repo is cloned at ~/github/android-edbg-mcp. Edit if it is not.
 ExecStart=%h/github/android-edbg-mcp/edbg-bridge-check.sh
