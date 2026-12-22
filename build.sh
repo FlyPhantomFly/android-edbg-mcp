@@ -66,8 +66,8 @@ export GOFLAGS=-mod=mod GOTOOLCHAIN=local
 go run github.com/shuLhan/go-bindata/cmd/go-bindata -pkg assets -modtime 1 -mode 420 \
   -o assets/ebpf_probe.go config/config_syscall_*.json assets/ebpf_module.o \
   "assets/${MIN1}" "assets/${MIN2}" preload_libs/*.so
-CGO_ENABLED=1 CC="${CC}" CXX="${CC}++" GOARCH=arm64 GOOS=android \
-  go build -trimpath -buildvcs=false \
+export CC CXX="${CC}++" CGO_ENABLED=1 GOARCH=arm64 GOOS=android
+go build -trimpath -buildvcs=false \
   -ldflags "-w -s -extldflags '-Wl,--hash-style=sysv'" -o "${OUT}" .
 if [ -n "${KEEP_MODULE:-}" ]; then cp assets/ebpf_module.o "${KEEP_MODULE}"; fi
 sha256sum "${OUT}"

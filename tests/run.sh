@@ -220,7 +220,9 @@ unit_tests() {
 repo="${WORK}/my repo"   # a path with a space
 mkdir "${repo}"; cp -r "${HERE}/../install-units.sh" "${HERE}/../systemd" "${repo}/"
 # Stub systemctl: only record the calls.
-mkdir "${WORK}/bin"; printf '#!/bin/sh\necho "$*" >>"$ST/systemctl"\n' >"${WORK}/bin/systemctl"
+mkdir "${WORK}/bin"
+# shellcheck disable=SC2016  # expanded by the stub, not here
+printf '#!/bin/sh\necho "$*" >>"$ST/systemctl"\n' >"${WORK}/bin/systemctl"
 chmod +x "${WORK}/bin/systemctl"; PATH="${WORK}/bin:${PATH}"
 unset EDBG_PORT
 units() { XDG_CONFIG_HOME="${ST}/config" run "${repo}/install-units.sh" "$@"; D="${ST}/config/systemd/user"; }
