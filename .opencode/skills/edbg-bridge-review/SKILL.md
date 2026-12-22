@@ -42,6 +42,7 @@ the stopped-only tools during a review.
 ```bash
 for f in restore.sh edbg-bridge-check.sh; do bash -n "$f"; done   # bash -n checks one file
 sh -n unfreeze.sh
+tests/run.sh                                                      # stub adb, no phone
 systemd-analyze --user verify systemd/*.service systemd/*.timer
 git ls-files -s
 file bin/*
@@ -53,7 +54,9 @@ any direct `./bin/...` invocation fail with "permission denied". Scripts must
 be `100755`. The eDBG binary may stay `644` because `restore.sh` pushes and
 chmods it on the device.
 
-If shellcheck is installed, run it. If not, check these traps by hand:
+CI runs ShellCheck and `tests/run.sh` on every push (`gh run list`). Add a test
+for each script bug you find, and confirm it fails on the old script. ShellCheck
+misses these traps, so check them by hand:
 
 - `set -o pipefail` plus `grep -q` can invert a successful match: grep exits
   early, the writer gets SIGPIPE, and the pipeline fails. Prefer `pidof` or

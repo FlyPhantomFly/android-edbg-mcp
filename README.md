@@ -68,6 +68,7 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
 | `bin/edbg-mcp-install_linux_arm64` | Upstream host installer (Linux aarch64, byte-identical to the v2.3.0 release asset). On x86-64 use the matching build unless aarch64 binfmt emulation is configured. For OpenCode V2 use `opencode mcp add`; the installer's OpenCode template writes the older flat `mcp.<name>` shape |
 | `docs/README_mcp_en.md` | Upstream MCP documentation, kept for reference; local notes at the top flag version differences |
 | `.opencode/skills/` | Agent skills: bridge operations, debug sessions, repo review. `.claude/skills/` symlinks to the same files, so OpenCode and Claude Code share one copy |
+| `tests/run.sh` | Script tests against a stub adb and a mock endpoint; no phone needed. CI runs them with ShellCheck |
 | `systemd/edbg-mcp-restore.service` | Optional: run `restore.sh` at login |
 | `systemd/edbg-mcp-watch.{service,timer}` | Optional: probe every two minutes and repair a dropped forward |
 

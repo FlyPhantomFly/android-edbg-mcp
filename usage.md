@@ -27,9 +27,13 @@ ANDROID_SERIAL=<serial> ./restore.sh
 
 Reading the output:
 
-- `[skip] no adb device attached` — the phone is not plugged in, `adb devices`
-  shows it as `unauthorized`, or `ANDROID_SERIAL` names a device that is absent.
-  Fix that and re-run.
+- `[skip] no adb device attached` — the phone is not plugged in, is `unauthorized`
+  or `offline` (the next line says so), or `ANDROID_SERIAL` names a device that is
+  absent. Fix that and re-run.
+- `[FAIL] 'adb devices' ...` — adb itself failed or hung, so the script cannot tell
+  whether a phone is attached. It exits 1, which turns the watchdog unit red.
+- `[..] another restore.sh is running` — runs take turns; this one continues when
+  the other finishes.
 - `[ok] eDBG binary ...`, `[ok] eDBG daemon ...`, `[ok] adb forward ...` —
   the three pieces being checked or repaired.
 - `[ok] MCP endpoint reachable` — the final check; a JSON-RPC initialize got
@@ -236,6 +240,7 @@ journalctl --user -u edbg-mcp-watch.service
 | `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
+| `EDBG_LOCK_WAIT` | `120` | `restore.sh` — seconds to wait for another run to finish |
 | `ANDROID_SERIAL` | unset | `restore.sh` and adb itself — required when several devices are attached |
 
 Shell exports do not reach the systemd user manager. If you use the units, set
@@ -248,6 +253,8 @@ files.
 |---|---|
 | `ECONNREFUSED` in the client | `./restore.sh` |
 | restore says `[skip] no adb device` | plug the phone in; check `adb devices` for `unauthorized` |
+| `'adb devices' did not answer` or `failed` | `adb kill-server`, then re-run; this drops every adb forward |
+| `timeout not found` | install GNU coreutils; the script bounds every adb call with it |
 | `several adb devices attached` | `ANDROID_SERIAL=<serial> ./restore.sh`; for the units, see [Automation](#automation) |
 | `no root on <serial>` | grant `su` to the adb shell in the root manager; if it is granted, adb is hanging, so try `adb reconnect` |
 | `could not read /data/local/tmp/eDBG` | adb dropped or timed out mid-run: check `adb devices`, then re-run |

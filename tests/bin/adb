@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Stub adb for tests/run.sh. State lives in $ST, behaviour is set by $MODE.
+echo "[${ANDROID_SERIAL:-}] $*" >>"$ST/log"
+hang() { exec sleep 30; }
+case "$1" in
+devices)
+  case "$MODE" in
+    adb-hang) hang ;;
+    adb-broken) echo "cannot connect to daemon" >&2; exit 1 ;;
+    server-start) sleep 30 & echo $! >"$ST/server" ;;   # like the real adb server
+  esac
+  echo "List of devices attached"
+  case "$MODE" in
+    none) ;;
+    unauthorized) printf 'phone1\tunauthorized\n' ;;
+    two) printf 'phone1\tdevice\nemulator-5554\tdevice\n' ;;
+    *) printf 'phone1\tdevice\n' ;;
+  esac
+  echo ;;
+push)
+  [ "$MODE" = push-hang ] && hang
+  cp "$2" "$ST/bin" ;;
+forward) touch "$ST/forward" ;;
+shell)
+  case "$2" in
+  *"id -u"*)
+    [ "$MODE" = su-hang ] && hang
+    [ "$MODE" = no-root ] && { echo "su: permission denied" >&2; exit 1; }
+    printf '0\r\n' ;;
+  *md5sum*)
+    [ "$MODE" = md5-hang ] && hang
+    if [ -e "$ST/bin" ]; then md5sum "$ST/bin"; else echo missing; fi ;;
+  *nohup*)
+    echo start >>"$ST/starts"
+    [ "$MODE" = no-start ] || { sleep 0.5; touch "$ST/pid"; } ;;
+  *pidof*) if [ -e "$ST/pid" ]; then echo 42; else exit 1; fi ;;
+  *cat*) echo "device log here" ;;
+  esac ;;
+esac

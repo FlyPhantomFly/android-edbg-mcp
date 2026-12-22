@@ -10,8 +10,7 @@ host through `adb forward`. The phone side needs root.
 
 Run `adb devices` first. If more than one entry is listed (an emulator counts),
 `export ANDROID_SERIAL=<serial>` before anything below: adb reads it, so it
-applies to the scripts and to manual `adb` commands. On this host the phone is
-`f982678d`.
+applies to the scripts and to manual `adb` commands.
 
 Read the repo's `usage.md` for the full tool tables. This skill is the
 short-path playbook.
@@ -30,6 +29,9 @@ requires HTTP 200 from an MCP initialize.
 
 - `[skip] no adb device attached` means the phone is unplugged, `unauthorized`,
   or not the one named in `ANDROID_SERIAL`; fix adb first.
+- `'adb devices' failed` or `did not answer` means adb is broken, not that the
+  phone is missing. `adb kill-server` usually fixes it but drops every forward,
+  so ask first if other tools are using adb.
 - `several adb devices attached` lists the serials; pick one with
   `ANDROID_SERIAL`.
 - `no root` means `su` was denied or adb hung. Nothing has been changed yet.
