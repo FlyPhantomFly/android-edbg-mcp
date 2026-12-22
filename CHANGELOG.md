@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security
+
+- The bundled binary listens on the phone's loopback only. It used to be
+  reachable, without authentication and as root, on every IPv4 and IPv6 address.
+  To replace the old build: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
+
 ### Fixed
 
 - `restore.sh` reports a broken or hung adb as a failure. It used to print
@@ -25,6 +31,8 @@
 
 ### Changed
 
+- The bundled binary is `bin/eDBG_v2.3.0-local1`, built with `build.sh`. It replaces
+  `bin/eDBG_v2.3.0`.
 - The README is shorter; details are only in `usage.md`.
 
 ## 1.1.1 - 2026-12-21

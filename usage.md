@@ -252,7 +252,7 @@ journalctl --user -u edbg-mcp-watch.service
 | Variable | Default | Used by |
 |---|---|---|
 | `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh` |
-| `EDBG_BIN` | `bin/eDBG_v2.3.0` | `restore.sh` — local build to deploy |
+| `EDBG_BIN` | `bin/eDBG_v2.3.0-local1` | `restore.sh` — local build to deploy |
 | `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary; use with `restart` so that it takes effect |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
@@ -317,13 +317,23 @@ do not run it during a live debug session.
 
 ## Security
 
-The MCP server has no authentication and listens on every interface of the phone,
-over IPv4 and IPv6 (port 19810 by default). Anyone who can reach any of the
-phone's addresses, including global IPv6 ones, can drive the debugger as root.
-The adb forward protects the host side only.
+The MCP server has no authentication, and whoever reaches it drives the debugger
+as root. The bundled `eDBG_v2.3.0-local1` listens on the phone's loopback only, so
+the network cannot reach it. Any app on the phone with network permission still
+can, so stop the daemon when you do not need it.
 
-Keep the phone on a trusted network, turn Wi-Fi off for USB-only work, or
-block inbound traffic on that port:
+Upstream's v2.3.0 builds, and this repo's before 1.2.0, listen on every interface
+over IPv4 and IPv6, including global IPv6 addresses. `./restore.sh status` shows
+which kind is running. `restore.sh` never replaces a differing binary by itself,
+so an existing phone needs:
+
+```bash
+EDBG_FORCE_PUSH=1 ./restore.sh restart
+```
+
+If you must run such a build, block the port for both protocols. The rules are
+lost on reboot, and the adb forward still works because adbd connects over
+loopback:
 
 ```bash
 for t in iptables ip6tables; do
@@ -331,6 +341,8 @@ for t in iptables ip6tables; do
 done
 ```
 
-Substitute your `EDBG_PORT` if you changed it. An `iptables` rule
-alone leaves IPv6 open. The rules are lost on reboot. The adb forward continues
-to work because adbd connects over loopback.
+## Building the phone binary
+
+`build.sh` builds it from an upstream checkout; its header lists what is needed.
+The same source and toolchain give the same file, so you can check the bundled
+one against `SHA256SUMS`.

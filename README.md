@@ -57,7 +57,7 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
 | `install-units.sh` | Installs or updates the systemd user units for this checkout |
 | `build.sh`, `patches/` | Reproducible build of eDBG from upstream source with this repo's patches |
 | `unfreeze.sh` | Device-side recovery: SIGCONT processes stuck in T state after the kprobe/SIGSTOP bug |
-| `bin/eDBG_v2.3.0` | Device binary (aarch64), rebuilt from the v2.3.0 commit (`00063c9`) with a corrected embedded BTF pairing and fuller eBPF verifier logging |
+| `bin/eDBG_v2.3.0-local1` | Device binary (aarch64), built by `build.sh` from the v2.3.0 commit (`00063c9`): listens on loopback only, with a corrected embedded BTF pairing and fuller eBPF verifier logging. Checksum in `SHA256SUMS` |
 | `bin/edbg-mcp-install_linux_arm64` | Upstream host installer (Linux aarch64, byte-identical to the v2.3.0 release asset). On x86-64 use the matching build unless aarch64 binfmt emulation is configured. For OpenCode V2 use `opencode mcp add`; the installer's OpenCode template writes the older flat `mcp.<name>` shape |
 | `docs/README_mcp_en.md` | Upstream MCP documentation, kept for reference; local notes at the top flag version differences |
 | `.opencode/skills/` | Agent skills: bridge operations, debug sessions, repo review. `.claude/skills/` symlinks to the same files, so OpenCode and Claude Code share one copy |
@@ -80,9 +80,11 @@ See [Automation](usage.md#automation).
 ## Security
 
 eDBG's MCP server has no authentication and runs as root. The bundled build
-listens on every phone interface, over IPv4 **and IPv6**, so any host that can
-reach the phone can use the debugger. Keep the phone on a network you trust, or
-block the port as shown in [usage.md](usage.md#security).
+listens on the phone's loopback only, so it is not reachable from the network.
+Apps on the phone can still connect to it. **Upstream's builds, and this repo's
+before 1.2.0, listen on every interface over IPv4 and IPv6**; a phone that already
+has one keeps it until you run `EDBG_FORCE_PUSH=1 ./restore.sh restart`. See
+[usage.md](usage.md#security).
 
 ## Upstream
 
@@ -91,7 +93,6 @@ upstream's. The device binary in `bin/` is rebuilt from tag `v2.3.0` because
 upstream's release binary pairs its embedded `ebpf_module.o` with a stale
 `min_core_btf`; probes fail on kernels without `CONFIG_DEBUG_INFO_BTF`
 ([upstream issue #40](https://github.com/ShinoLeah/eDBG/issues/40)). The
-rebuild also carries two small diagnostic changes that print the full eBPF
-verifier log when a probe fails to load; `go version -m` therefore reports
-`vcs.modified=true`. This repo adds the restore and watchdog scripts, the
+rebuild also listens on loopback only and prints the full eBPF verifier log when
+a probe fails to load; the changes are in `patches/`. This repo adds the restore and watchdog scripts, the
 systemd units, the rebuilt binary, the local docs, and the agent skills.

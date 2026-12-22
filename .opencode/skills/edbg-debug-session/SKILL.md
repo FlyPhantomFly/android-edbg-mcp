@@ -73,9 +73,6 @@ to return to standby with the target and breakpoints kept.
 
 ## Guardrails
 
-- A uprobe fires in every process that maps the library. A breakpoint in
-  `libc.so`, `libart.so` or another shared system library briefly stops
-  unrelated processes on every hit. Prefer the app's own library.
 - `dump` writes as root to a path **on the phone** and overwrites silently. Use
   a new absolute path such as `/data/local/tmp/<name>.bin`, then `adb pull`.
 - `write_memory` changes the live process. Use only an absolute address you have
