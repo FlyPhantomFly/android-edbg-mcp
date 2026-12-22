@@ -6,7 +6,8 @@ description: Review or audit this repo before trusting a change or a release. Us
 # eDBG bridge review
 
 Review the repo as it ships: three shell scripts, three systemd units, two
-binaries, and the docs. The goal is evidence, not a style pass.
+binaries, the docs, and the skills. Read the newest file in `reports/` first, if
+any, and say which of its findings are still open. The goal is evidence, not a style pass.
 
 Stay read-only unless the user asks for fixes. A live debug session belongs to
 another client: safe MCP calls are `status`, `tools/list`, and
@@ -15,7 +16,8 @@ the stopped-only tools during a review.
 
 ## Ground truth
 
-- `restore.sh` is the bring-up contract: push only when missing, start with
+- `restore.sh` is the bring-up contract: exactly one device, root confirmed,
+  push only when missing, start with
   `--mcp --prefer uprobe`, forward, require HTTP 200.
 - `usage.md` tool tables must match `tools/list`. The server's
   `edbg://guide/mcp` resource is authoritative for tool policy.
@@ -28,7 +30,11 @@ the stopped-only tools during a review.
   Tag `v2.3.0` is commit `00063c9`.
 - The known local bugs are BTF pairing (release build) and the kernel-wide
   perf kprobe that SIGSTOPs unrelated processes when a hardware/perf
-  breakpoint is used (`PREFER_PERF` fallback or `--prefer hardware`).
+  breakpoint is used. v2.3.0's MCP mode never creates one; interactive eDBG can.
+- The upstream clone used for source checks is `~/github/eDBG`; the server is
+  `mcp/server.go`.
+- `bin/eDBG_v2.3.0` has diagnostic source changes on top of the tag
+  (`vcs.modified=true`), so it is not a pure rebuild.
 
 ## Static checks
 
@@ -55,6 +61,11 @@ If shellcheck is installed, run it. If not, check these traps by hand:
   (`000000`) on a refused connection. Use `code="$(curl ...)" || code=000`.
 - A watchdog that tests only curl's exit status treats HTTP 404/500 as
   healthy. Require 200.
+- Device selection: test with two devices attached and with `ANDROID_SERIAL`
+  naming an absent one. A failed adb or `su` call must not read as "binary
+  missing". A stub `adb` earlier in `PATH` reproduces these without a phone.
+- Every adb call in an unattended path needs a timeout. `Type=oneshot` units
+  have none by default (`systemctl --user show -p TimeoutStartUSec`).
 - `EDBG_PORT` must be honored by both the watchdog and `restore.sh`, and
   `restore.sh` must pass `--mcp-port` when it starts a daemon. Reject a
   non-numeric or out-of-range port before running adb or curl.
@@ -72,6 +83,7 @@ adb devices
 adb shell "su -c 'pidof eDBG'"
 adb shell "su -c 'md5sum /data/local/tmp/eDBG'"
 md5sum bin/eDBG_v2.3.0
+for f in systemd/*; do diff "$f" ~/.config/systemd/user/"${f##*/}"; done
 adb shell "su -c 'tr \"\\0\" \" \" < /proc/<pid>/cmdline; echo'"
 adb forward --list
 ```
@@ -79,7 +91,11 @@ adb forward --list
 The command line must contain `--mcp --prefer uprobe` and the requested port.
 `md5sum` should match unless a deliberate different build is deployed.
 
-Endpoint probe (safe; it creates an MCP session but changes no debug state):
+With several devices attached, `export ANDROID_SERIAL=<serial>` first.
+
+Endpoint probe (safe; it creates an MCP session but changes no debug state).
+The server never expires sessions, so finish with a `DELETE` carrying the
+returned `Mcp-Session-Id`:
 
 ```bash
 curl -sS -m 5 -D /tmp/edbg.h -o /dev/null -w '%{http_code}\n' -X POST \
@@ -93,12 +109,13 @@ Use the returned `Mcp-Session-Id` for `notifications/initialized`, then
 `tools/list` and `resources/read`. Compare the tool names, `timeout_ms`
 descriptions, and `quit`/`continue` restrictions with `usage.md`.
 
-Watchdog repair test:
+Watchdog repair test. This drops connected clients, so skip it if a session is
+live:
 
 ```bash
 adb forward --remove tcp:19810
-./edbg-bridge-check.sh
-curl ... initialize ...   # expect 200 again
+./edbg-bridge-check.sh    # runs restore.sh
+./edbg-bridge-check.sh    # silent, exit 0
 ```
 
 `edbg-bridge-check.sh` should exit silently on 200 and run `restore.sh` only
@@ -111,12 +128,16 @@ silent exit.
   add` writes that shape. The flat `mcp.<name>` + `enabled` form is older and
   still loaded on v2.4.5 here, but it is not the current recommendation.
 - In v2.3.0, `--mcp` sets `prefer = "uprobe"` in `main.go`; upstream's claim
-  is correct for that tag. `restore.sh` should still pass `--prefer uprobe`
-  explicitly. Do not repeat the old “upstream is wrong” claim, which came from
+  is correct for that tag, and any `--prefer` value is overridden.
+  `restore.sh` should still pass `--prefer uprobe` explicitly. Do not repeat the old “upstream is wrong” claim, which came from
   reading `EnableMCPMode` and missing the assignment in `main.go`.
 - `quit` requires `attach`; it is not "always available". `run` requires an
   enabled breakpoint. `continue` is unavailable before the first `run`.
-- Waits are capped at 90000 ms, default and max.
+- Waits are capped at 90000 ms, default and max. Tool calls are serialized, so
+  `cancel_run` cannot interrupt a pending wait.
+- `run` force-stops the app before launching it.
+- Skills live in `.opencode/skills/`; each needs a matching symlink in
+  `.claude/skills/`.
 - The checked-in installer is Linux aarch64 and is the upstream v2.3.0 asset.
   The docs must not imply it runs on a plain x86-64 host; this host works only
   because aarch64 binfmt emulation is configured.
@@ -131,19 +152,20 @@ silent exit.
 
 ## Security checks
 
-- The unauthenticated MCP server binds `0.0.0.0` on the phone's MCP port
-  (19810 by default). Confirm whether the phone's LAN address is reachable; if
-  it is, the README/usage must warn about it.
+- The unauthenticated MCP server listens on all interfaces, IPv4 and IPv6
+  (port 19810 by default). Test the phone's LAN, global IPv6 and link-local
+  addresses with a `ping` request; the README/usage must warn about what is
+  reachable.
 - `adb forward` is loopback on the host (`ss -ltnp | grep 19810` should show
   `127.0.0.1`) and does not restrict the device.
 - Binaries are large executable blobs: compare hashes with the release asset
   when provenance matters, and never add secrets or tokens to config examples.
-- A firewall mitigation must not break the adb path. Test loopback and LAN
-  separately, then remove the test rule.
+- A firewall mitigation must not break the adb path. Test loopback, LAN
+  IPv4 and IPv6 separately, then remove the test rules.
 
 ## Report
 
-Lead with findings, each with severity, file and line, and the command/output
+Write the report to `reports/<date>-review.md` (gitignored). Lead with findings, each with severity, file and line, and the command/output
 that proves it. Separate confirmed bugs, stale docs, and risks. Say explicitly
 which checks were observed on the device and which were only static. If you
 fixed something, re-run the full static plus runtime list and include the
