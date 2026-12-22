@@ -1,0 +1,16 @@
+Listen on loopback only. The MCP server has no authentication, and adb forward
+connects over loopback, so no other interface is needed.
+
+diff --git a/main.go b/main.go
+index 92dd90d..d990f3e 100644
+--- a/main.go
++++ b/main.go
+@@ -332,7 +332,7 @@ func main() {
+ 		eventListener.Run()
+ 
+ 		server = mcpserver.NewServer(client)
+-		addr := fmt.Sprintf("0.0.0.0:%d", mcpPort)
++		addr := fmt.Sprintf("127.0.0.1:%d", mcpPort)
+ 		go func() {
+ 			serverErr <- server.Serve(addr)
+ 		}()

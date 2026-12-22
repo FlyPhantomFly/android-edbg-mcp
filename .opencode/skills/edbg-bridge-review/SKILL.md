@@ -5,8 +5,8 @@ description: Review or audit this repo before trusting a change or a release. Us
 
 # eDBG bridge review
 
-Review the repo as it ships: three shell scripts, three systemd units, two
-binaries, the docs, and the skills. Read the newest file in `reports/` first, if
+Review the repo as it ships: the shell scripts, three systemd units, two
+binaries and the patches they are built from, the docs, and the skills. Read the newest file in `reports/` first, if
 any, and say which of its findings are still open. The goal is evidence, not a
 style pass.
 
@@ -40,7 +40,7 @@ the stopped-only tools during a review.
 ## Static checks
 
 ```bash
-for f in restore.sh edbg-bridge-check.sh; do bash -n "$f"; done   # bash -n checks one file
+for f in restore.sh edbg-bridge-check.sh install-units.sh build.sh; do bash -n "$f"; done   # bash -n checks one file
 sh -n unfreeze.sh
 tests/run.sh                                                      # stub adb, no phone
 systemd-analyze --user verify systemd/*.service systemd/*.timer
@@ -89,7 +89,8 @@ adb devices
 adb shell "su -c 'pidof eDBG'"
 adb shell "su -c 'md5sum /data/local/tmp/eDBG'"
 md5sum bin/eDBG_v2.3.0
-for f in systemd/*; do diff "$f" ~/.config/systemd/user/"${f##*/}"; done
+./install-units.sh --dry-run
+./restore.sh status
 adb shell "su -c 'tr \"\\0\" \" \" < /proc/<pid>/cmdline; echo'"
 adb forward --list
 ```

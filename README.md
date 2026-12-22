@@ -36,33 +36,26 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
    opencode mcp add edbg --global --url http://127.0.0.1:19810/mcp
    ```
 
-   By hand, the entry lives under `mcp.servers` in
-   `~/.config/opencode/opencode.json`:
+   For Claude Code:
 
-   ```json
-   {
-     "mcp": {
-       "servers": {
-         "edbg": {
-           "type": "remote",
-           "url": "http://127.0.0.1:19810/mcp"
-         }
-       }
-     }
-   }
+   ```bash
+   claude mcp add --transport http edbg http://127.0.0.1:19810/mcp
    ```
 
-4. Run `/mcps` in OpenCode to check the connection. `opencode reload` forces a
-   full config refresh. For Claude Code, see
-   [client configuration](usage.md#client-configuration). Day-to-day
-   use and the full troubleshooting table are in [usage.md](usage.md).
+   Other clients and hand-written config are in
+   [client configuration](usage.md#client-configuration).
+
+[usage.md](usage.md) has the debugger tools, the environment variables, and
+[troubleshooting](usage.md#troubleshooting).
 
 ## What's in the repo
 
 | Path | What it is |
 |---|---|
-| `restore.sh` | Bring-up and repair: push the binary when the device lost it, start the daemon, set the forward, check the endpoint |
+| `restore.sh` | Bring-up and repair: push the binary when the device lost it, start the daemon, set the forward, check the endpoint. Also `status`, `restart` and `stop` |
 | `edbg-bridge-check.sh` | Watchdog probe used by the systemd timer; exits 0 while the endpoint returns HTTP 200 |
+| `install-units.sh` | Installs or updates the systemd user units for this checkout |
+| `build.sh`, `patches/` | Reproducible build of eDBG from upstream source with this repo's patches |
 | `unfreeze.sh` | Device-side recovery: SIGCONT processes stuck in T state after the kprobe/SIGSTOP bug |
 | `bin/eDBG_v2.3.0` | Device binary (aarch64), rebuilt from the v2.3.0 commit (`00063c9`) with a corrected embedded BTF pairing and fuller eBPF verifier logging |
 | `bin/edbg-mcp-install_linux_arm64` | Upstream host installer (Linux aarch64, byte-identical to the v2.3.0 release asset). On x86-64 use the matching build unless aarch64 binfmt emulation is configured. For OpenCode V2 use `opencode mcp add`; the installer's OpenCode template writes the older flat `mcp.<name>` shape |
@@ -74,68 +67,30 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
 
 ## Keeping it up
 
-The systemd units are optional. They assume the repo is at
-`~/github/android-edbg-mcp`; edit `ExecStart` if it lives somewhere else.
+`./restore.sh status` shows each link of the chain without changing anything;
+`restart` and `stop` control the daemon. To have a dropped forward repaired
+within two minutes, install the optional systemd user units:
 
 ```bash
-mkdir -p ~/.config/systemd/user
-cp systemd/edbg-mcp-restore.service systemd/edbg-mcp-watch.service \
-   systemd/edbg-mcp-watch.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now edbg-mcp-restore.service edbg-mcp-watch.timer
+./install-units.sh        # add ANDROID_SERIAL=<serial> in front to pin a phone
 ```
 
-If more than one device can be attached (an emulator counts), also add
-`Environment=ANDROID_SERIAL=<serial>` to both service files. Installed units
-are copies: after pulling changes here, copy them again and run
-`systemctl --user daemon-reload`.
-
-The timer covers the case that actually bites: the adb server restarts or the
-phone is replugged, the forward disappears, and every client call fails until
-someone runs `restore.sh`. The probe notices within two minutes. It does not
-restart a daemon that is running but wedged; if that happens, run
-`pkill eDBG` on the device and then `./restore.sh`.
+See [Automation](usage.md#automation).
 
 ## Security
 
-eDBG's MCP server has no authentication. In v2.3.0 it listens on every
-interface on the MCP port (19810 by default), over IPv4 **and IPv6**, so any
-host that can reach one of the phone's addresses can use the debugger as root.
-That includes global IPv6 addresses, on Wi-Fi or mobile data, unless something
-upstream filters them. The adb forward keeps the host side on loopback,
-but it does nothing for the phone side.
-
-Keep the phone on a network you trust, turn Wi-Fi off when you are debugging
-over USB, or drop inbound traffic on that port:
-
-```bash
-for t in iptables ip6tables; do
-  adb shell "su -c '$t -I INPUT -p tcp --dport 19810 ! -i lo -j DROP'"
-done
-```
-
-Substitute your `EDBG_PORT` if you changed it. An `iptables` rule
-alone leaves IPv6 open. The rules last until reboot or a firewall reset. The
-adb forward still works because adbd connects over loopback.
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| `ECONNREFUSED` | `./restore.sh` |
-| `several adb devices attached` | `ANDROID_SERIAL=<serial> ./restore.sh` |
-| `adb shell` hangs at exit | `pkill eDBG` on the device, run `unfreeze.sh` as root, then `./restore.sh` |
-| probes fail with `invalid func unknown#195896080` | `pkill eDBG` on the device, then deploy the rebuilt binary: `EDBG_FORCE_PUSH=1 ./restore.sh` |
-
-The full table, including the SIGSTOP explanation and the port/binary
-recovery steps, is in [usage.md](usage.md#troubleshooting).
+eDBG's MCP server has no authentication and runs as root. The bundled build
+listens on every phone interface, over IPv4 **and IPv6**, so any host that can
+reach the phone can use the debugger. Keep the phone on a network you trust, or
+block the port as shown in [usage.md](usage.md#security).
 
 ## Upstream
 
 eDBG is by ShinoLeah and MIT-licensed; see `LICENSE`. The doc under `docs/` is
 upstream's. The device binary in `bin/` is rebuilt from tag `v2.3.0` because
 upstream's release binary pairs its embedded `ebpf_module.o` with a stale
-`min_core_btf`; probes fail on kernels without `CONFIG_DEBUG_INFO_BTF`. The
+`min_core_btf`; probes fail on kernels without `CONFIG_DEBUG_INFO_BTF`
+([upstream issue #40](https://github.com/ShinoLeah/eDBG/issues/40)). The
 rebuild also carries two small diagnostic changes that print the full eBPF
 verifier log when a probe fails to load; `go version -m` therefore reports
 `vcs.modified=true`. This repo adds the restore and watchdog scripts, the

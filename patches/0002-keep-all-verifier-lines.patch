@@ -1,0 +1,15 @@
+Do not shorten verifier errors to their last line (cilium/ebpf fork).
+
+diff --git a/ebpf/internal/errors.go b/ebpf/internal/errors.go
+index bda01e2..dcc4392 100644
+--- a/ebpf/internal/errors.go
++++ b/ebpf/internal/errors.go
+@@ -69,7 +69,7 @@ func (le *VerifierError) Error() string {
+ 		return b.String()
+ 	}
+ 
+-	lines := log[n-1:]
++	lines := log
+ 	if n >= 2 && (includePreviousLine(log[n-1]) || le.Truncated) {
+ 		// Add one more line of context if it aids understanding the error.
+ 		lines = log[n-2:]

@@ -1,0 +1,30 @@
+Print the full eBPF verifier log when a probe fails to load.
+
+diff --git a/module/probehandler.go b/module/probehandler.go
+index 107bd57..de8c822 100644
+--- a/module/probehandler.go
++++ b/module/probehandler.go
+@@ -2,6 +2,7 @@ package module
+ 
+ import (
+     "bytes"
++    "errors"
+ 	"fmt"
+     "eDBG/utils"
+     "eDBG/assets"
+@@ -147,6 +148,15 @@ func (this *ProbeHandler) Run() error {
+     }
+ 
+     if err = this.bpfManager.InitWithOptions(bytes.NewReader(byteBuf), this.bpfManagerOptions); err != nil {
++        // Diagnostic: dump full verifier log (cilium truncates Error())
++        var ve *ebpf.VerifierError
++        if errors.As(err, &ve) {
++            fmt.Println("=== FULL VERIFIER LOG ===")
++            for _, l := range ve.Log {
++                fmt.Println("[vlog]", l)
++            }
++            fmt.Println("=== END VERIFIER LOG ===")
++        }
+         return fmt.Errorf("ProbeHandler.Run(): couldn't init manager %v", err)
+     }
+ 

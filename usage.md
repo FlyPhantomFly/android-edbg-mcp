@@ -25,6 +25,18 @@ With one device attached the scripts use it. With several (an emulator counts)
 ANDROID_SERIAL=<serial> ./restore.sh
 ```
 
+Other commands:
+
+| Command | What it does |
+|---|---|
+| `./restore.sh status` | Shows the device, daemon, listening address, forward, endpoint and debug session. Changes nothing; exits 1 when the endpoint is down |
+| `./restore.sh restart` | Stops the daemon, then brings the bridge up |
+| `./restore.sh stop` | Stops the daemon and removes the forward. The watchdog timer, if installed, starts it again |
+
+`restart` and `stop` refuse while a client is attached to an app, or when the
+daemon does not answer. `--force` skips that check. Stopping eDBG resumes an app
+held at a breakpoint.
+
 Reading the output:
 
 - `[skip] no adb device attached` — the phone is not plugged in, is `unauthorized`
@@ -42,7 +54,7 @@ Reading the output:
 If the daemon line fails, the script prints the on-device log
 (`/data/local/tmp/edbg_mcp.log`), which is where the real error lives.
 
-To probe the endpoint without changing anything:
+To probe the endpoint by hand:
 
 ```bash
 curl -s -m 5 -X POST -H 'Content-Type: application/json' -H 'Accept: application/json' \
@@ -127,10 +139,10 @@ kernel-wide kprobe that stops unrelated processes; see
 
 To use another port, set `EDBG_PORT` for both `restore.sh` and the watchdog.
 `restore.sh` starts a fresh daemon with `--mcp-port "$EDBG_PORT"` (`19810` by
-default). A daemon that is already running keeps its old port, so stop it
-first (`adb shell "su -c 'pkill eDBG'"`, then wait until `pidof eDBG` prints
-nothing) if you change the setting. For the systemd units, add
-`Environment=EDBG_PORT=<port>` to both service files as well.
+default). A daemon that is already running keeps its old port, so use
+`EDBG_PORT=<port> ./restore.sh restart --force` when you change it (`--force`
+because the check cannot reach the old port). For the systemd units, run
+`EDBG_PORT=<port> ./install-units.sh`.
 
 ## Client configuration
 
@@ -197,21 +209,18 @@ INSTALLER=./bin/edbg-mcp-install_linux_arm64   # or the build for your host
 
 ## Automation
 
-The units are optional. They assume the repo is at
-`~/github/android-edbg-mcp`; edit `ExecStart` if it is cloned elsewhere.
+The units are optional. The installer points them at this checkout, wherever it
+is, and enables them:
 
 ```bash
-mkdir -p ~/.config/systemd/user
-cp systemd/edbg-mcp-restore.service systemd/edbg-mcp-watch.service \
-   systemd/edbg-mcp-watch.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now edbg-mcp-restore.service edbg-mcp-watch.timer
+ANDROID_SERIAL=<serial> ./install-units.sh
 ```
 
-If more than one device can be attached (an emulator counts), add
-`Environment=ANDROID_SERIAL=<serial>` to both service files. The installed units
-are copies, so copy them again and run `systemctl --user daemon-reload` after
-this repo's versions change.
+`ANDROID_SERIAL` is only needed when more than one device can be attached (an
+emulator counts). It and `EDBG_PORT` are kept in a drop-in,
+`<unit>.d/local.conf`, so you can run `./install-units.sh` again after pulling
+changes without repeating them. `--dry-run` shows what would change, and replaced
+files are saved as `.bak`.
 
 `edbg-mcp-restore.service` runs `restore.sh` once when the user manager
 starts. It sets `EDBG_WAIT=10`, so it gives the phone ten seconds to
@@ -222,7 +231,7 @@ going red.
 the user manager starts later) and every two minutes after that. It calls
 `restore.sh` only when the probe is not HTTP 200. This is what repairs the
 forward after an adb-server restart or a replug. It does not restart a daemon
-that is running but wedged; do that by hand.
+that is running but wedged; use `./restore.sh restart --force`.
 
 Logs:
 
@@ -237,15 +246,15 @@ journalctl --user -u edbg-mcp-watch.service
 |---|---|---|
 | `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh` |
 | `EDBG_BIN` | `bin/eDBG_v2.3.0` | `restore.sh` — local build to deploy |
-| `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary |
+| `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary; use with `restart` so that it takes effect |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
 | `EDBG_LOCK_WAIT` | `120` | `restore.sh` — seconds to wait for another run to finish |
 | `ANDROID_SERIAL` | unset | `restore.sh` and adb itself — required when several devices are attached |
 
-Shell exports do not reach the systemd user manager. If you use the units, set
-`EDBG_PORT`, `ANDROID_SERIAL` and any other knob with `Environment=` in the unit
-files.
+Shell exports do not reach the systemd user manager. `install-units.sh` stores
+`EDBG_PORT` and `ANDROID_SERIAL` for the units; add any other variable with
+`systemctl --user edit <unit>`.
 
 ## Troubleshooting
 
@@ -255,16 +264,16 @@ files.
 | restore says `[skip] no adb device` | plug the phone in; check `adb devices` for `unauthorized` |
 | `'adb devices' did not answer` or `failed` | `adb kill-server`, then re-run; this drops every adb forward |
 | `timeout not found` | install GNU coreutils; the script bounds every adb call with it |
-| `several adb devices attached` | `ANDROID_SERIAL=<serial> ./restore.sh`; for the units, see [Automation](#automation) |
+| `several adb devices attached` | `ANDROID_SERIAL=<serial> ./restore.sh`; for the units, `ANDROID_SERIAL=<serial> ./install-units.sh` |
 | `no root on <serial>` | grant `su` to the adb shell in the root manager; if it is granted, adb is hanging, so try `adb reconnect` |
 | `could not read /data/local/tmp/eDBG` | adb dropped or timed out mid-run: check `adb devices`, then re-run |
-| watchdog unit stuck in `activating` | an old unit without `TimeoutStartSec`: stop it, copy the units again (see [Automation](#automation)) |
+| watchdog unit stuck in `activating` | an old unit without `TimeoutStartSec`: stop it, then run `./install-units.sh` |
 | `status` or `cancel_run` hangs | another call is waiting for a breakpoint; it returns within 90 s |
 | daemon won't start | read the device log shown by the script; usually a kernel without eBPF/uprobes, or SELinux state changed after an update |
-| port already in use, or `restore.sh` says the endpoint is unreachable while a daemon exists | a stale daemon on the wrong port or started without `--mcp`: run `adb shell "su -c 'pkill eDBG'"`, wait until `pidof eDBG` is empty, then re-run `restore.sh` |
-| probes fail to load: `invalid func unknown#195896080` | the official v2.3.0 release build has a stale `ebpf_module.o`/`min_core_btf` pair. Deploy the rebuilt binary from `bin/`: `pkill eDBG` on the device, then `EDBG_FORCE_PUSH=1 ./restore.sh` (add `EDBG_BIN=/path/to/binary` for another build) |
-| device binary is outdated | `pkill eDBG` on the device, then `EDBG_BIN=/path/to/new EDBG_FORCE_PUSH=1 ./restore.sh`. Without the `pkill`, the running daemon keeps executing the old build |
-| watchdog ran but the endpoint is still down | the daemon may be wedged or stopped; `pkill eDBG` on the device, then `./restore.sh` |
+| port already in use, or `restore.sh` says the endpoint is unreachable while a daemon exists | a stale daemon on the wrong port or started without `--mcp`: `./restore.sh restart --force` |
+| probes fail to load: `invalid func unknown#195896080` | the official v2.3.0 release build has a stale `ebpf_module.o`/`min_core_btf` pair. Deploy the rebuilt binary from `bin/`: `EDBG_FORCE_PUSH=1 ./restore.sh restart` |
+| device binary is outdated | `EDBG_BIN=/path/to/new EDBG_FORCE_PUSH=1 ./restore.sh restart` |
+| watchdog ran but the endpoint is still down | the daemon may be wedged: `./restore.sh restart --force` |
 | `adb shell` freezes at exit | see below |
 
 ### The SIGSTOP bug
@@ -282,8 +291,7 @@ trigger this. An interactive `eDBG` session started without `--prefer uprobe`
 can. Stop eDBG first, or processes freeze again as soon as they are resumed:
 
 ```bash
-adb shell "su -c 'pkill eDBG'"
-until ! adb shell "su -c 'pidof eDBG'" >/dev/null 2>&1; do sleep 1; done
+./restore.sh stop --force
 ```
 
 Then resume the processes already stuck in `T` state by running the helper as

@@ -19,14 +19,27 @@ devices)
   echo ;;
 push)
   [ "$MODE" = push-hang ] && hang
-  cp "$2" "$ST/bin" ;;
-forward) touch "$ST/forward" ;;
+  if [ "$MODE" = push-corrupt ]; then echo broken >"$ST/bin.new"; else cp "$2" "$ST/bin.new"; fi ;;
+forward)
+  case "$2" in
+  --list) [ -e "$ST/forward" ] && echo "phone1 tcp:${EDBG_PORT} tcp:${EDBG_PORT}"; exit 0 ;;
+  --remove) rm -f "$ST/forward" ;;
+  *) touch "$ST/forward" ;;
+  esac ;;
 shell)
   case "$2" in
   *"id -u"*)
     [ "$MODE" = su-hang ] && hang
     [ "$MODE" = no-root ] && { echo "su: permission denied" >&2; exit 1; }
     printf '0\r\n' ;;
+  *"md5sum /data/local/tmp/eDBG.new"*) md5sum "$ST/bin.new" ;;
+  *"chown root:root"*"mv -f"*) mv "$ST/bin.new" "$ST/bin" ;;
+  *pkill*) [ "$MODE" = wont-stop ] || rm -f "$ST/pid" ;;
+  *"pidof eDBG || echo none"*) if [ -e "$ST/pid" ]; then echo 42; else echo none; fi ;;
+  *cmdline*) printf 'eDBG\0--mcp\0--prefer\0uprobe\0' ;;
+  *"/proc/net/tcp"*)
+    addr=0100007F; [ "$MODE" = exposed ] && addr=00000000000000000000000000000000
+    printf '  sl local rem st\n   0: %s:%04X 00000000:0000 0A\n' "$addr" "$EDBG_PORT" ;;
   *md5sum*)
     [ "$MODE" = md5-hang ] && hang
     if [ -e "$ST/bin" ]; then md5sum "$ST/bin"; else echo missing; fi ;;

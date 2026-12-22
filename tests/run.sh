@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for restore.sh and edbg-bridge-check.sh. No phone or real adb is used:
+# Tests for restore.sh, edbg-bridge-check.sh and install-units.sh. No phone or real adb is used:
 # tests/bin/adb is a stub and tests/mock_mcp.py stands in for the MCP server.
 #   tests/run.sh            run everything
 set -uo pipefail
@@ -12,15 +12,18 @@ echo "local build" >"${WORK}/build"
 unset ANDROID_SERIAL EDBG_FORCE_PUSH EDBG_WAIT EDBG_LOCK_WAIT
 export PATH="${HERE}/bin:${PATH}" EDBG_BIN="${WORK}/build" ADB_TIMEOUT=2
 
-start_mock() {   # start_mock STATUS -> sets PORT
-  python3 "${HERE}/mock_mcp.py" "$1" "${WORK}/http.$1" >"${WORK}/port.$1" &
-  for _ in $(seq 50); do [ -s "${WORK}/port.$1" ] && break; sleep 0.1; done
-  PORT="$(cat "${WORK}/port.$1")"
+start_mock() {   # start_mock STATUS [TARGET] -> sets PORT
+  local id="$1${2:-}"
+  python3 "${HERE}/mock_mcp.py" "$1" "${WORK}/http.${id}" ${2:+"$2"} >"${WORK}/port.${id}" &
+  for _ in $(seq 50); do [ -s "${WORK}/port.${id}" ] && break; sleep 0.1; done
+  PORT="$(cat "${WORK}/port.${id}")"
   [ -n "${PORT}" ] || { echo "mock server did not start" >&2; exit 1; }
 }
 TOP="${WORK}"
 start_mock 200; OK_PORT="${PORT}"
 start_mock 404; BAD_PORT="${PORT}"
+start_mock 200 attached; BUSY_PORT="${PORT}"
+start_mock 200 none; MUTE_PORT="${PORT}"
 export EDBG_PORT="${OK_PORT}"
 
 n=0 failed=0
@@ -39,8 +42,9 @@ begin() {   # begin NAME MODE [fresh]: healthy device state, or an empty device
   if [ "${3:-}" != fresh ]; then cp "${EDBG_BIN}" "${ST}/bin"; touch "${ST}/pid"; fi
 }
 run() { OUT="$("$@" 2>&1)"; RC=$?; }
-restore() { run "${WORK}/repo/restore.sh"; }
+restore() { run "${WORK}/repo/restore.sh" "$@"; }
 bad() { echo "    $*"; BAD=1; }
+not_has() { case "${OUT}" in *"$1"*) bad "output has: $1" ;; esac; }
 rc() { [ "${RC}" -eq "$1" ] || bad "exit ${RC}, expected $1"; }
 has() { case "${OUT}" in *"$1"*) ;; *) bad "output lacks: $1" ;; esac; }
 called() { grep -q -- "$1" "${ST}/log" || bad "adb was not called with: $1"; }
@@ -62,7 +66,13 @@ begin "differing device binary is kept" normal
 echo other >"${ST}/bin"; restore; rc 0; not_called " push "; has "keeping the device copy"; end
 
 begin "EDBG_FORCE_PUSH replaces it" normal
-echo other >"${ST}/bin"; EDBG_FORCE_PUSH=1 restore; rc 0; called " push "; end
+echo other >"${ST}/bin"; EDBG_FORCE_PUSH=1 restore; rc 0; called " push "
+cmp -s "${EDBG_BIN}" "${ST}/bin" || bad "binary not replaced"
+has "still uses the old build"; end
+
+begin "a corrupted push leaves the old binary alone" push-corrupt
+echo other >"${ST}/bin"; EDBG_FORCE_PUSH=1 restore; rc 1; has "does not match"
+[ "$(cat "${ST}/bin")" = other ] || bad "binary was replaced"; end
 
 }
 
@@ -157,8 +167,93 @@ EDBG_PORT="${BAD_PORT}" run "${WORK}/repo/edbg-bridge-check.sh"; has "running re
 
 }
 
+command_tests() {
+begin "status: idle, loopback; changes nothing" normal
+touch "${ST}/forward"; restore status; rc 0
+has "running, pid 42"; has "phone loopback only"; has "forward:  tcp:"; has "session:  idle"
+has "eDBG --mcp --prefer uprobe"
+not_called "forward tcp:"; not_called pkill; starts 0; end
+
+begin "status: warns when exposed, names the target" exposed
+EDBG_PORT="${BUSY_PORT}" restore status; has "every phone interface"; has "forward:  missing"
+has "attached to com.example.app / libx.so, stopped: true"; end
+
+begin "status: daemon and endpoint down" normal fresh
+EDBG_PORT=1 restore status; rc 1; has "not running"; has "HTTP 000"; starts 0; end
+
+begin "status: no phone is an error" none
+restore status; rc 1; has "[skip]"; end
+
+begin "restart: stops, then starts" normal
+restore restart; rc 0; called pkill; starts 1; has "MCP endpoint reachable"; end
+
+begin "restart with EDBG_FORCE_PUSH deploys the build" normal
+echo other >"${ST}/bin"; EDBG_FORCE_PUSH=1 restore restart; rc 0; starts 1
+cmp -s "${EDBG_BIN}" "${ST}/bin" || bad "binary not replaced"; not_has "old build"; end
+
+for c in restart stop; do
+  begin "${c}: refused while a client is attached" normal
+  EDBG_PORT="${BUSY_PORT}" restore "${c}"; rc 1; has "attached to com.example.app"; not_called pkill; end
+
+  begin "${c}: refused when the session is unknown" normal
+  EDBG_PORT="${MUTE_PORT}" restore "${c}"; rc 1; has "cannot tell"; not_called pkill; end
+done
+
+begin "stop --force overrides an attached client" normal
+touch "${ST}/forward"; EDBG_PORT="${BUSY_PORT}" restore stop --force; rc 0; called pkill; starts 0
+[ ! -e "${ST}/forward" ] || bad "forward still there"; end
+
+begin "stop when nothing runs" normal fresh
+restore stop; rc 0; has "was not running"; not_called " push "; starts 0; end
+
+begin "unknown arguments are rejected" normal
+restore bogus; rc 2; restore status extra; rc 2; restore stop --now; rc 2
+[ ! -s "${ST}/log" ] || bad "adb was called"; end
+}
+
+slow_stop_tests() {
+begin "a daemon that will not stop is a failure" wont-stop
+restore restart; rc 1; has "still running (pid 42)"; starts 0; end
+}
+
+unit_tests() {
+repo="${WORK}/my repo"   # a path with a space
+mkdir "${repo}"; cp -r "${HERE}/../install-units.sh" "${HERE}/../systemd" "${repo}/"
+# Stub systemctl: only record the calls.
+mkdir "${WORK}/bin"; printf '#!/bin/sh\necho "$*" >>"$ST/systemctl"\n' >"${WORK}/bin/systemctl"
+chmod +x "${WORK}/bin/systemctl"; PATH="${WORK}/bin:${PATH}"
+unset EDBG_PORT
+units() { XDG_CONFIG_HOME="${ST}/config" run "${repo}/install-units.sh" "$@"; D="${ST}/config/systemd/user"; }
+
+begin "units: fresh install" normal
+ANDROID_SERIAL=phone1 units; rc 0
+grep -qF "ExecStart=\"${repo}/restore.sh\"" "${D}/edbg-mcp-restore.service" || bad "wrong ExecStart"
+for u in restore watch; do
+  grep -qx "Environment=ANDROID_SERIAL=phone1" "${D}/edbg-mcp-${u}.service.d/local.conf" || bad "${u}: no serial"
+done
+grep -q "enable edbg-mcp-watch.timer" "${ST}/systemctl" || bad "timer not enabled"
+if command -v systemd-analyze >/dev/null; then
+  touch "${repo}/restore.sh" "${repo}/edbg-bridge-check.sh"; chmod +x "${repo}"/*.sh
+  v="$(systemd-analyze --user verify "${D}"/*.service "${D}"/*.timer 2>&1 | grep edbg-mcp)" && bad "verify: ${v}"
+fi
+units; rc 0; not_has "wrote"; end
+
+begin "units: settings in old hand-edited copies are kept" normal
+mkdir -p "${ST}/config/systemd/user"
+printf '[Service]\nEnvironment=ANDROID_SERIAL=old1\nEnvironment=EDBG_PORT=1234\n' \
+  >"${ST}/config/systemd/user/edbg-mcp-watch.service"
+units; rc 0
+grep -qx "Environment=ANDROID_SERIAL=old1" "${D}/edbg-mcp-restore.service.d/local.conf" || bad "serial lost"
+grep -qx "Environment=EDBG_PORT=1234" "${D}/edbg-mcp-watch.service.d/local.conf" || bad "port lost"
+grep -q old1 "${D}/edbg-mcp-watch.service.bak" || bad "no backup"; end
+
+begin "units: --dry-run writes nothing" normal
+units --dry-run; rc 0; has "would write"; [ ! -e "${D}" ] || bad "files written"
+[ ! -e "${ST}/systemctl" ] || bad "systemctl was called"; end
+}
+
 # The groups share nothing but the mock servers, so they run side by side.
-GROUPS_ALL="device_tests selection_tests adb_tests hang_tests lock_tests endpoint_tests"
+GROUPS_ALL="device_tests selection_tests adb_tests hang_tests lock_tests endpoint_tests command_tests slow_stop_tests unit_tests"
 pids=()
 for g in ${GROUPS_ALL}; do
   ( trap - EXIT; group "$g" ) >"${TOP}/$g.out" 2>&1 &

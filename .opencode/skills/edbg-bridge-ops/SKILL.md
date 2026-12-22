@@ -37,12 +37,15 @@ requires HTTP 200 from an MCP initialize.
 - `no root` means `su` was denied or adb hung. Nothing has been changed yet.
 - A failure on the daemon line prints `/data/local/tmp/edbg_mcp.log`.
 - A failure on the endpoint line with a daemon still running usually means a
-  stale daemon on the wrong port or started without `--mcp`. Stop it with
-  `adb shell "su -c 'pkill eDBG'"`, then re-run.
+  stale daemon on the wrong port or started without `--mcp`. Use
+  `./restore.sh restart --force`.
 
-To deploy another build, stop the daemon first (`pkill eDBG`), then run
-`EDBG_FORCE_PUSH=1 ./restore.sh`. Otherwise the new file is pushed but the old
-process keeps running.
+`./restore.sh status` shows all of this without changing anything. Start there.
+`restart` and `stop` refuse while a client is attached; do not add `--force`
+unless the user agrees or the daemon is wedged.
+
+To deploy another build, run `EDBG_FORCE_PUSH=1 ./restore.sh restart`. Without
+`restart` the file is replaced but the old process keeps running.
 
 Knobs: `EDBG_BIN` selects another local build, `EDBG_FORCE_PUSH=1` replaces a
 differing device copy, `EDBG_PORT` changes the MCP port, `EDBG_WAIT`
@@ -61,7 +64,7 @@ arrives, but the shell never closes.
 Stop eDBG first, or processes freeze again as soon as they are resumed:
 
 ```bash
-adb shell "su -c 'pkill eDBG'"
+./restore.sh stop --force
 adb push unfreeze.sh /data/local/tmp/
 adb shell "su -c 'sh /data/local/tmp/unfreeze.sh'"
 ./restore.sh
@@ -77,8 +80,7 @@ v2.3.0 MCP server never uses hardware breakpoints, so look for an interactive
 ## Verify quickly
 
 ```bash
-adb shell "su -c 'pidof eDBG'"
-adb shell "su -c 'tr \"\\0\" \" \" < /proc/<pid>/cmdline; echo'"
+./restore.sh status
 ```
 
 The command line must contain `--mcp --prefer uprobe`. A healthy endpoint
@@ -90,12 +92,12 @@ Watchdog state:
 ```bash
 systemctl --user list-timers edbg-mcp-watch.timer
 journalctl --user -u edbg-mcp-watch.service -n 30 --no-pager
-for f in systemd/*; do diff "$f" ~/.config/systemd/user/"${f##*/}"; done
+./install-units.sh --dry-run
 ```
 
-Installed units are copies and may carry local settings such as
-`ANDROID_SERIAL`; merge rather than overwrite. A service stuck in `activating`
-means the installed copy predates `TimeoutStartSec`: stop it and update it.
+Installed units are copies. `./install-units.sh` updates them and keeps the
+serial and port. A service stuck in `activating` means the installed copy
+predates `TimeoutStartSec`: stop it and update it.
 
 ## Guardrails
 
@@ -103,8 +105,7 @@ means the installed copy predates `TimeoutStartSec`: stop it and update it.
   addresses, IPv4 and IPv6 (port 19810 by default). Keep the device on a trusted
   network, or block the port with both `iptables` and `ip6tables` (commands in
   `usage.md`). Ask before changing firewall rules on the device.
-- Do not run `pkill eDBG` during a live session unless the daemon is actually
-  wedged.
+- Do not run `pkill eDBG` directly; `./restore.sh stop` checks for a live session.
 - Do not call `quit` just to test connectivity; it clears the shared attach
   state for other clients.
 - Record root/SELinux state and the binary hash when reporting a failure.

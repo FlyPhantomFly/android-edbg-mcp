@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 # restore.sh — bring the eDBG MCP bridge back up. Idempotent, safe to re-run.
 #
+#   restore.sh            repair whatever is down (the watchdog runs this)
+#   restore.sh status     show device, daemon, forward and session; changes nothing
+#   restore.sh restart    stop the daemon, then bring the bridge up
+#   restore.sh stop       stop the daemon and remove the forward
+#
+# restart and stop refuse while a client has a target attached; add --force to
+# override. Stopping resumes an app that is held at a breakpoint.
+#
 # The MCP HTTP server runs ON the Android device (root); the host only sees it
 # through an adb port-forward. This script fixes both halves, in order:
 #   0. pick the one attached device (or ANDROID_SERIAL) and confirm root
@@ -27,6 +35,15 @@
 #   ADB_TIMEOUT      seconds allowed per adb call (default 20; pushes get 120)
 #   EDBG_LOCK_WAIT   seconds to wait for another restore.sh (default 120)
 set -euo pipefail
+
+usage() { echo "usage: ${0##*/} [status | restart [--force] | stop [--force]]" >&2; exit 2; }
+CMD="${1:-up}" FORCE=0
+case "${CMD}" in
+  up|status) [ $# -le 1 ] || usage ;;
+  restart|stop)
+    if [ $# -eq 2 ] && [ "$2" = "--force" ]; then FORCE=1; elif [ $# -ne 1 ]; then usage; fi ;;
+  *) usage ;;
+esac
 
 PORT="${EDBG_PORT:-19810}"
 DEVICE_BIN=/data/local/tmp/eDBG
@@ -69,7 +86,9 @@ trap 'rm -rf "${TMP}"' EXIT
 # One run at a time: the watchdog and a manual run could otherwise both see no
 # daemon and both start one. The lock is on the repo directory, so it needs no
 # lock file and disappears with the process.
-if command -v flock >/dev/null 2>&1; then
+if [ "${CMD}" = status ]; then
+  :   # read-only, so it need not wait
+elif command -v flock >/dev/null 2>&1; then
   exec 9<"${REPO_DIR}"
   if ! flock -n 9; then
     echo "[..] another restore.sh is running; waiting up to ${EDBG_LOCK_WAIT}s"
@@ -78,6 +97,37 @@ if command -v flock >/dev/null 2>&1; then
 else
   echo "[warn] flock not found; do not run two copies of restore.sh at once" >&2
 fi
+
+# One MCP POST: mcp_post BODY [SESSION]. Sets HTTP_CODE; body in $TMP/body.
+mcp_post() {
+  : >"${TMP}/headers"
+  HTTP_CODE="$(curl -sS -m 5 -D "${TMP}/headers" -o "${TMP}/body" -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/json' -H 'Accept: application/json' \
+    ${2:+-H "Mcp-Session-Id: $2"} -d "$1" "${URL}" 2>"${TMP}/curl.err")" || HTTP_CODE=000
+}
+
+# Initialize, optionally read edbg://runtime/status into $TMP/status, and drop
+# the session again, because the server never expires them. That resource does
+# not queue behind a pending wait, unlike the status tool.
+probe() {   # probe [status]
+  local sid code
+  rm -f "${TMP}/status"
+  mcp_post '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"edbg-restore","version":"0"}}}'
+  code="${HTTP_CODE}"
+  sid="$(tr -d '\r' <"${TMP}/headers" | awk 'tolower($1)=="mcp-session-id:"{print $2}')"
+  if [ "${1:-}" = status ] && [ "${code}" = 200 ]; then
+    mcp_post '{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"edbg://runtime/status"}}' "${sid}"
+    # The text is one JSON string; turn its \n escapes into lines.
+    if [ "${HTTP_CODE}" = 200 ] && grep -q 'Target Selected' "${TMP}/body"; then
+      awk '{gsub(/\\n/,"\n"); print}' "${TMP}/body" >"${TMP}/status"
+    fi
+  fi
+  if [ -n "${sid}" ]; then
+    curl -s -m 5 -o /dev/null -X DELETE -H "Mcp-Session-Id: ${sid}" "${URL}" || true
+  fi
+  HTTP_CODE="${code}"
+}
+session_field() { sed -n "s/^$1: //p" "${TMP}/status" | head -n 1; }
 
 # Every adb call is bounded: a frozen adb shell must not hang the watchdog.
 # 9>&- keeps the lock out of the adb server, which adb may start in the
@@ -117,6 +167,8 @@ if [ -z "${SERIALS}" ]; then
   # Name devices adb can see but not use (unauthorized, offline, no permissions).
   awk -v want="${ANDROID_SERIAL:-}" \
     'NR>1 && NF>1 && $1!="*" && $2!="device" && (want=="" || $1==want){print "       adb sees: " $0}' "${TMP}/devices"
+  # Only the unattended repair treats a missing phone as success.
+  [ "${CMD}" = up ] || exit 1
   exit 0
 fi
 if [ "$(printf '%s\n' "${SERIALS}" | wc -l)" -ne 1 ]; then
@@ -134,11 +186,105 @@ if [ "$(adb_t shell "su -c 'id -u'" 2>/dev/null | tr -d '\r')" != "0" ]; then
   exit 1
 fi
 
+# pidof avoids parsing `ps` output, which can hang or short-circuit under
+# pipefail (ps ... | grep -q exits early and may SIGPIPE the writer).
+device_pid() {
+  adb_t shell "su -c 'pidof eDBG'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}'
+}
+
+if [ "${CMD}" = status ]; then
+  pid="$(device_pid || true)"
+  echo "device:   ${SERIAL} (root ok)"
+  echo "daemon:   ${pid:+running, pid }${pid:-not running}"
+  if [ -n "${pid}" ]; then
+    echo "command:  $(adb_t shell "su -c 'cat /proc/${pid}/cmdline'" 2>/dev/null | tr '\0\r' '  ' || true)"
+    # Loopback only, or reachable from the network? Ports are hex in /proc.
+    listen="$(adb_t shell "su -c 'cat /proc/net/tcp /proc/net/tcp6'" 2>/dev/null \
+      | awk -v p=":$(printf '%04X' "${PORT}")" '$4=="0A" && substr($2,length($2)-4)==p{print $2}' || true)"
+    case "${listen}" in
+      '') echo "listens:  not on port ${PORT}" ;;
+      0100007F:*) echo "listens:  phone loopback only" ;;
+      *) echo "listens:  every phone interface, without authentication (see Security in usage.md)" ;;
+    esac
+  fi
+  if adb_t forward --list 2>/dev/null | tr -d '\r' \
+      | awk -v s="${SERIAL}" -v p="tcp:${PORT}" '$1==s && $2==p && $3==p{f=1} END{exit !f}'; then
+    echo "forward:  tcp:${PORT}"
+  else
+    echo "forward:  missing"
+  fi
+  probe status
+  echo "endpoint: HTTP ${HTTP_CODE}"
+  if [ -s "${TMP}/status" ]; then
+    if [ "$(session_field 'Target Selected')" = true ]; then
+      echo "session:  attached to $(session_field Package) / $(session_field Library), stopped: $(session_field 'Target Stopped')"
+    else
+      echo "session:  idle"
+    fi
+  fi
+  [ "${HTTP_CODE}" = 200 ] || exit 1
+  exit 0
+fi
+
+if [ "${CMD}" = restart ] || [ "${CMD}" = stop ]; then
+  if [ -n "$(device_pid || true)" ]; then
+    if [ "${FORCE}" -ne 1 ]; then
+      # The forward may be down while a session is live, so set it before asking.
+      adb_t forward "tcp:${PORT}" "tcp:${PORT}" >/dev/null
+      probe status
+      if [ ! -s "${TMP}/status" ]; then
+        echo "[FAIL] cannot tell whether a debug session is live (HTTP ${HTTP_CODE}); use --force to stop anyway" >&2
+        exit 1
+      elif [ "$(session_field 'Target Selected')" != false ]; then
+        echo "[FAIL] a client is attached to $(session_field Package); use --force to stop anyway" >&2
+        exit 1
+      fi
+    fi
+    echo "[..] stopping eDBG on ${SERIAL}"
+    # SIGTERM: eDBG resumes the target app before it exits.
+    adb_t shell "su -c 'pkill eDBG'" >/dev/null || true
+    pid=x
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      pid="$(adb_t shell "su -c 'pidof eDBG || echo none'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}' || true)"
+      if [ "${pid}" = none ]; then break; fi
+      sleep 1
+    done
+    if [ "${pid}" != none ]; then
+      echo "[FAIL] eDBG is still running (pid ${pid:-unknown})" >&2
+      exit 1
+    fi
+    echo "[ok] eDBG stopped"
+  else
+    echo "[ok] eDBG was not running"
+  fi
+  if [ "${CMD}" = stop ]; then
+    adb_t forward --remove "tcp:${PORT}" >/dev/null 2>&1 || true
+    echo "[ok] adb forward removed"
+    if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active -q edbg-mcp-watch.timer 2>/dev/null; then
+      echo "[warn] the watchdog will start it again within 2 minutes; to keep it down:"
+      echo "       systemctl --user stop edbg-mcp-watch.timer"
+    fi
+    exit 0
+  fi
+fi
+
 # 1) device-side binary -------------------------------------------------------
 # A differing device binary is left alone by default: it may have been deployed
 # on purpose. EDBG_FORCE_PUSH=1 replaces it; EDBG_BIN selects another local build.
 # "missing" is reported explicitly so a failed or timed-out read is not mistaken
 # for an absent file.
+#
+# The push goes to a temporary name and is checked before it replaces anything,
+# so an interrupted push cannot leave a broken binary. The result belongs to
+# root: it runs as root, so the adb shell user should not be able to edit it.
+push_bin() {
+  ADB_TIMEOUT=120 adb_t push "${LOCAL_BIN}" "${DEVICE_BIN}.new" >/dev/null
+  if [ "$(adb_t shell "su -c 'md5sum ${DEVICE_BIN}.new'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}')" != "${local_md5}" ]; then
+    echo "[FAIL] the pushed copy does not match ${LOCAL_BIN##*/}; ${DEVICE_BIN} was not changed" >&2
+    exit 1
+  fi
+  adb_t shell "su -c 'chown root:root ${DEVICE_BIN}.new && chmod 755 ${DEVICE_BIN}.new && mv -f ${DEVICE_BIN}.new ${DEVICE_BIN}'" >/dev/null
+}
 remote_md5="$(adb_t shell "su -c '[ -e ${DEVICE_BIN} ] && md5sum ${DEVICE_BIN} || echo missing'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}' || true)"
 local_md5="$(md5sum "${LOCAL_BIN}" 2>/dev/null | awk '{print $1}')"
 if [ -z "${remote_md5}" ]; then
@@ -146,13 +292,14 @@ if [ -z "${remote_md5}" ]; then
   exit 1
 elif [ "${remote_md5}" = "missing" ]; then
   echo "[..] pushing ${LOCAL_BIN##*/} to ${DEVICE_BIN} (missing on device)"
-  ADB_TIMEOUT=120 adb_t push "${LOCAL_BIN}" "${DEVICE_BIN}" >/dev/null
-  adb_t shell "su -c 'chmod 755 ${DEVICE_BIN}'" >/dev/null
+  push_bin
 elif [ "${remote_md5}" != "${local_md5}" ]; then
   if [ "${EDBG_FORCE_PUSH:-0}" = "1" ]; then
     echo "[..] pushing ${LOCAL_BIN##*/} (EDBG_FORCE_PUSH=1)"
-    ADB_TIMEOUT=120 adb_t push "${LOCAL_BIN}" "${DEVICE_BIN}" >/dev/null
-    adb_t shell "su -c 'chmod 755 ${DEVICE_BIN}'" >/dev/null
+    push_bin
+    if [ -n "$(device_pid || true)" ]; then
+      echo "[warn] the running daemon still uses the old build; run: ${0##*/} restart"
+    fi
   else
     echo "[warn] device eDBG binary differs from ${LOCAL_BIN##*/}; keeping the device copy"
     echo "       (set EDBG_FORCE_PUSH=1 to overwrite)"
@@ -162,12 +309,6 @@ else
 fi
 
 # 2) device-side daemon -------------------------------------------------------
-# pidof avoids parsing `ps` output, which can hang or short-circuit under
-# pipefail (ps ... | grep -q exits early and may SIGPIPE the writer).
-device_pid() {
-  adb_t shell "su -c 'pidof eDBG'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}'
-}
-
 pid="$(device_pid || true)"
 if [ -n "${pid}" ]; then
   echo "[ok] eDBG daemon already running on device (${SERIAL}, pid ${pid})"
@@ -199,25 +340,16 @@ adb_t forward "tcp:${PORT}" "tcp:${PORT}" >/dev/null
 echo "[ok] adb forward tcp:${PORT} -> tcp:${PORT} (${SERIAL})"
 
 # 4) verify -------------------------------------------------------------------
-HDRS="${TMP}/headers"
-: >"${HDRS}"
-code="$(curl -sS -m 5 -D "${HDRS}" -o /dev/null -w '%{http_code}' -X POST \
-  -H 'Content-Type: application/json' -H 'Accept: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"edbg-restore","version":"0"}}}' \
-  "${URL}")" || code=000
-# The server never expires sessions, so drop the one the probe created.
-sid="$(tr -d '\r' <"${HDRS}" | awk 'tolower($1)=="mcp-session-id:"{print $2}')"
-if [ -n "${sid}" ]; then
-  curl -s -m 5 -o /dev/null -X DELETE -H "Mcp-Session-Id: ${sid}" "${URL}" || true
-fi
-if [ "${code}" = "200" ]; then
+probe
+if [ "${HTTP_CODE}" = "200" ]; then
   echo "[ok] MCP endpoint reachable at ${URL}"
   echo "     reconnect the client: /mcps to check, opencode reload (or restart) to retry"
 else
-  echo "[FAIL] ${URL} not reachable from host (HTTP ${code})" >&2
+  echo "[FAIL] ${URL} not reachable from host (HTTP ${HTTP_CODE})" >&2
+  sed 's/^/       /' "${TMP}/curl.err" >&2
   if [ -n "${pid:-}" ]; then
-    echo "       eDBG is running (pid ${pid}); if it was started with other flags or another port, stop it:" >&2
-    echo "       adb shell \"su -c 'pkill eDBG'\"" >&2
+    echo "       eDBG is running (pid ${pid}); if it is stuck or was started with other flags or another port, run:" >&2
+    echo "       ${0##*/} restart --force" >&2
   fi
   exit 1
 fi
