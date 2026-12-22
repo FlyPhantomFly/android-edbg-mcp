@@ -9,7 +9,8 @@ After a reboot, a phone reconnect, an adb restart, or an unexplained
 ./restore.sh
 ```
 
-It is idempotent and does four things, in order:
+It is idempotent. It picks the attached device, confirms root, and then does four
+things in order:
 
 1. pushes the local eDBG build when `/data/local/tmp/eDBG` is missing. A
    differing device copy is kept unless `EDBG_FORCE_PUSH=1` is set.
@@ -27,7 +28,8 @@ ANDROID_SERIAL=<serial> ./restore.sh
 Reading the output:
 
 - `[skip] no adb device attached` — the phone is not plugged in, `adb devices`
-  shows it as `unauthorized`, or `ANDROID_SERIAL` names a device that is absent. Fix that and re-run.
+  shows it as `unauthorized`, or `ANDROID_SERIAL` names a device that is absent.
+  Fix that and re-run.
 - `[ok] eDBG binary ...`, `[ok] eDBG daemon ...`, `[ok] adb forward ...` —
   the three pieces being checked or repaired.
 - `[ok] MCP endpoint reachable` — the final check; a JSON-RPC initialize got
@@ -65,7 +67,7 @@ After `attach` (some tools also depend on the run state):
 
 | Tool | What it does |
 |---|---|
-| `break` | Set a breakpoint: virtual offset, absolute address, or `lib.so+0xOFFSET`; maps to `vbreak` internally. At most 20 can be enabled at once |
+| `break` | Set a breakpoint at a virtual offset, or `lib.so+0xOFFSET` for another library; maps to `vbreak` internally. Avoid absolute addresses (see below). At most 20 can be enabled at once |
 | `info_break` | List breakpoints |
 | `enable_breakpoint` / `disable_breakpoint` / `delete_breakpoint` | Manage breakpoints by id |
 | `info_file` | Info about the target library file |
@@ -99,6 +101,15 @@ returns. Use a short `timeout_ms` and repeat `wait_stop` to stay responsive. To
 look at the state during a wait, read the `edbg://runtime/status` resource,
 which does not queue. All clients also share one debug context, so one client's
 `attach` or `quit` affects the others.
+
+Address forms in v2.3.0 have two traps, found by reading the source:
+
+- `break` accepts an absolute address but converts it to a file offset twice, so
+  it can land in the wrong place. Give it the virtual offset instead.
+- `examine`, `list`, `dump` and `write_memory` can resolve a bare offset or
+  `lib.so+0xOFFSET` to the wrong address, sometimes the library base itself. Give
+  them an absolute address or a register expression such as `x0`, `sp+0x10` or
+  `pc`, and check the `address` field in the reply.
 
 Breakpoint numbers are not reused after `delete_breakpoint`, and only about two
 dozen are usable. If new breakpoints stop loading in a long session, `quit` and
@@ -170,8 +181,8 @@ error` when it is not. On such a host, download the matching
 
 The installer's OpenCode template writes the older flat `mcp.<name>` shape.
 V2 documents and writes `mcp.servers.<name>`. The flat form still loaded in
-v2.4.5; it has not been retested on later versions, so use `opencode mcp add` or the JSON above rather than relying
-on the fallback.
+v2.4.5; it has not been retested on later versions, so use `opencode mcp add` or
+the JSON above rather than relying on the fallback.
 
 ```bash
 INSTALLER=./bin/edbg-mcp-install_linux_arm64   # or the build for your host
@@ -228,7 +239,8 @@ journalctl --user -u edbg-mcp-watch.service
 | `ANDROID_SERIAL` | unset | `restore.sh` and adb itself — required when several devices are attached |
 
 Shell exports do not reach the systemd user manager. If you use the units, set
-`EDBG_PORT`, `ANDROID_SERIAL` and any other knob with `Environment=` in the unit files.
+`EDBG_PORT`, `ANDROID_SERIAL` and any other knob with `Environment=` in the unit
+files.
 
 ## Troubleshooting
 

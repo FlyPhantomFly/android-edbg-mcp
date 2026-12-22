@@ -7,7 +7,8 @@ description: Review or audit this repo before trusting a change or a release. Us
 
 Review the repo as it ships: three shell scripts, three systemd units, two
 binaries, the docs, and the skills. Read the newest file in `reports/` first, if
-any, and say which of its findings are still open. The goal is evidence, not a style pass.
+any, and say which of its findings are still open. The goal is evidence, not a
+style pass.
 
 Stay read-only unless the user asks for fixes. A live debug session belongs to
 another client: safe MCP calls are `status`, `tools/list`, and
@@ -17,8 +18,8 @@ the stopped-only tools during a review.
 ## Ground truth
 
 - `restore.sh` is the bring-up contract: exactly one device, root confirmed,
-  push only when missing, start with
-  `--mcp --prefer uprobe`, forward, require HTTP 200.
+  push only when missing, start with `--mcp --prefer uprobe`, forward, require
+  HTTP 200.
 - `usage.md` tool tables must match `tools/list`. The server's
   `edbg://guide/mcp` resource is authoritative for tool policy.
 - The device binary loads on the test device; the host installer is a separate
@@ -39,7 +40,7 @@ the stopped-only tools during a review.
 ## Static checks
 
 ```bash
-bash -n restore.sh edbg-bridge-check.sh
+for f in restore.sh edbg-bridge-check.sh; do bash -n "$f"; done   # bash -n checks one file
 sh -n unfreeze.sh
 systemd-analyze --user verify systemd/*.service systemd/*.timer
 git ls-files -s
@@ -78,6 +79,8 @@ If shellcheck is installed, run it. If not, check these traps by hand:
 
 ## Runtime checks that do not disturb a session
 
+With several devices attached, `export ANDROID_SERIAL=<serial>` first.
+
 ```bash
 adb devices
 adb shell "su -c 'pidof eDBG'"
@@ -90,8 +93,6 @@ adb forward --list
 
 The command line must contain `--mcp --prefer uprobe` and the requested port.
 `md5sum` should match unless a deliberate different build is deployed.
-
-With several devices attached, `export ANDROID_SERIAL=<serial>` first.
 
 Endpoint probe (safe; it creates an MCP session but changes no debug state).
 The server never expires sessions, so finish with a `DELETE` carrying the
@@ -129,13 +130,19 @@ silent exit.
   still loaded on v2.4.5 here, but it is not the current recommendation.
 - In v2.3.0, `--mcp` sets `prefer = "uprobe"` in `main.go`; upstream's claim
   is correct for that tag, and any `--prefer` value is overridden.
-  `restore.sh` should still pass `--prefer uprobe` explicitly. Do not repeat the old “upstream is wrong” claim, which came from
-  reading `EnableMCPMode` and missing the assignment in `main.go`.
+  `restore.sh` should still pass `--prefer uprobe` explicitly. Do not repeat the
+  old “upstream is wrong” claim, which came from reading `EnableMCPMode` and
+  missing the assignment in `main.go`.
 - `quit` requires `attach`; it is not "always available". `run` requires an
   enabled breakpoint. `continue` is unavailable before the first `run`.
 - Waits are capped at 90000 ms, default and max. Tool calls are serialized, so
   `cancel_run` cannot interrupt a pending wait.
 - `run` force-stops the app before launching it.
+- In v2.3.0 `break` mishandles absolute addresses, and the memory tools mishandle
+  library offsets (`ParseUserAddress`, `GetAbsoluteAddressNew`). Recheck when the
+  bundled build changes.
+- The GitHub release notes repeat security and usage advice; check them too
+  (`gh release view`).
 - Skills live in `.opencode/skills/`; each needs a matching symlink in
   `.claude/skills/`.
 - The checked-in installer is Linux aarch64 and is the upstream v2.3.0 asset.
@@ -165,8 +172,8 @@ silent exit.
 
 ## Report
 
-Write the report to `reports/<date>-review.md` (gitignored). Lead with findings, each with severity, file and line, and the command/output
-that proves it. Separate confirmed bugs, stale docs, and risks. Say explicitly
+Write the report to `reports/<date>-review.md` (gitignored). Lead with findings,
+each with severity, file and line, and the command/output that proves it. Separate confirmed bugs, stale docs, and risks. Say explicitly
 which checks were observed on the device and which were only static. If you
 fixed something, re-run the full static plus runtime list and include the
 results; do not describe a fix as verified without the output.

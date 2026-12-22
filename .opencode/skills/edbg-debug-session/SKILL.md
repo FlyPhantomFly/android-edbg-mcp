@@ -13,7 +13,8 @@ connect, use the `edbg-bridge-ops` skill.
 
 - Get the breakpoint offset from static analysis (IDA, Ghidra). `break` takes a
   **virtual offset**: the address relative to the library's image base, not a
-  file offset. Subtract the base if the tool rebased the file.
+  file offset. Subtract the base if the tool rebased the file. Do not pass an
+  absolute address: v2.3.0 converts it wrongly.
 - Check that the library on the device is the build you analysed (build-id or
   SHA-256). Offsets are valid for one build only.
 - `run` **force-stops and relaunches the app**. Tell the user if unsaved state
@@ -31,6 +32,9 @@ connect, use the `edbg-bridge-ops` skill.
    a short `timeout_ms` such as 20000.
 5. At a hit, inspect: `info_register`, `backtrace` (try `mode: fp` if `unwind`
    gives nothing useful), `examine`, `list`, `info_thread`.
+   Give `examine`, `list`, `dump` and `write_memory` an **absolute address or a
+   register expression** (`x0`, `sp+0x10`, `pc`), never a library offset: v2.3.0
+   can resolve offsets to the wrong address. Check `address` in the reply.
 6. `continue` for the next hit.
 7. `quit` when finished. It resumes the app and clears breakpoints; the server
    keeps running.
@@ -67,7 +71,8 @@ to return to standby with the target and breakpoints kept.
   unrelated processes on every hit. Prefer the app's own library.
 - `dump` writes as root to a path **on the phone** and overwrites silently. Use
   a new absolute path such as `/data/local/tmp/<name>.bin`, then `adb pull`.
-- `write_memory` changes the live process. Record the original bytes first with
+- `write_memory` changes the live process. Use only an absolute address you have
+  just read back. Record the original bytes first with
   `examine`, and do it only when the task calls for it.
 - Do not leave an app stopped at a breakpoint. End with `continue` and
   `cancel_run`, or `quit`.

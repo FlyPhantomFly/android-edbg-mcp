@@ -54,8 +54,8 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
 
 4. Run `/mcps` in OpenCode to check the connection. `opencode reload` forces a
    full config refresh. For Claude Code, see
-   [client configuration](usage.md#client-configuration). Day-to-day use and the full troubleshooting table are
-   in [usage.md](usage.md).
+   [client configuration](usage.md#client-configuration). Day-to-day
+   use and the full troubleshooting table are in [usage.md](usage.md).
 
 ## What's in the repo
 
@@ -137,5 +137,5 @@ upstream's release binary pairs its embedded `ebpf_module.o` with a stale
 `min_core_btf`; probes fail on kernels without `CONFIG_DEBUG_INFO_BTF`. The
 rebuild also carries two small diagnostic changes that print the full eBPF
 verifier log when a probe fails to load; `go version -m` therefore reports
-`vcs.modified=true`. This repo adds the restore and watchdog scripts, the systemd units, the rebuilt
-binary, and the local docs.
+`vcs.modified=true`. This repo adds the restore and watchdog scripts, the
+systemd units, the rebuilt binary, the local docs, and the agent skills.
