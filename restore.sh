@@ -2,7 +2,8 @@
 # restore.sh — bring the eDBG MCP bridge back up. Idempotent, safe to re-run.
 #
 # The MCP HTTP server runs ON the Android device (root); the host only sees it
-# through an adb port-forward. This script fixes both halves:
+# through an adb port-forward. This script fixes both halves, in order:
+#   0. pick the one attached device (or ANDROID_SERIAL) and confirm root
 #   1. push the local eDBG build when /data/local/tmp/eDBG is missing
 #      (EDBG_FORCE_PUSH=1 also replaces a differing device copy)
 #   2. start `eDBG --mcp --prefer uprobe` on the device if it is not running
@@ -56,11 +57,10 @@ ready_serials() {
   adb_t devices 2>/dev/null \
     | awk -v want="${ANDROID_SERIAL:-}" 'NR>1 && $2=="device" && (want=="" || $1==want){print $1}'
 }
-device_up() { [ -n "$(ready_serials)" ]; }
 
 # 0) wait a little for the phone, then bail out cleanly if there is none ------
 waited=0
-until device_up; do
+until SERIALS="$(ready_serials)"; [ -n "${SERIALS}" ]; do
   if [ "${EDBG_WAIT}" -le 0 ] || [ "${waited}" -ge "${EDBG_WAIT}" ]; then
     echo "[skip] no adb device attached — nothing to do"
     exit 0
@@ -68,7 +68,6 @@ until device_up; do
   sleep 2
   waited=$((waited + 2))
 done
-SERIALS="$(ready_serials)"
 if [ "$(printf '%s\n' "${SERIALS}" | wc -l)" -ne 1 ]; then
   echo "[FAIL] several adb devices attached; set ANDROID_SERIAL to one of:" >&2
   printf '         %s\n' ${SERIALS} >&2
