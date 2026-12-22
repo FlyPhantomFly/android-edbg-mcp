@@ -9,6 +9,7 @@ import sys
 
 STATUS, LOG = int(sys.argv[1]), sys.argv[2]
 TARGET = sys.argv[3] if len(sys.argv) > 3 else "idle"
+initialized = set()
 
 
 def status_text():
@@ -26,6 +27,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.note(request["method"])
         body = b"{}"
+        if request["method"] == "notifications/initialized":
+            initialized.add(self.headers["Mcp-Session-Id"])
+        elif request["method"] != "initialize" and self.headers["Mcp-Session-Id"] not in initialized:
+            # The real server answers this with HTTP 200 and a JSON-RPC error.
+            request["method"] = ""
+            body = b'{"error":{"code":-32002,"message":"session is not initialized"}}'
         if request["method"] == "resources/read" and TARGET != "none":
             body = json.dumps({"result": {"contents": [{"text": "eDBG MCP status\n" + status_text()}]}}).encode()
         self.send_response(STATUS)
@@ -35,6 +42,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_DELETE(self):
+        initialized.discard(self.headers["Mcp-Session-Id"])
         self.note("DELETE " + self.headers["Mcp-Session-Id"])
         self.send_response(204)
         self.end_headers()

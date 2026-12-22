@@ -118,6 +118,13 @@ look at the state during a wait, read the `edbg://runtime/status` resource,
 which does not queue. All clients also share one debug context, so one client's
 `attach` or `quit` affects the others.
 
+**Only set breakpoints in the app's own libraries.** The probe has no process
+filter: it sends SIGSTOP to every process that reaches the address. A breakpoint
+on a common function in a shared system library such as `libc.so` freezes the
+whole phone, including `su` and `adb shell`, and `run` then never returns. This
+was observed with `open` in `libc.so`. Without a working shell, the way out is a
+reboot.
+
 Address forms in v2.3.0 have two traps, found by reading the source:
 
 - `break` accepts an absolute address but converts it to a file offset twice, so
@@ -268,6 +275,7 @@ Shell exports do not reach the systemd user manager. `install-units.sh` stores
 | `no root on <serial>` | grant `su` to the adb shell in the root manager; if it is granted, adb is hanging, so try `adb reconnect` |
 | `could not read /data/local/tmp/eDBG` | adb dropped or timed out mid-run: check `adb devices`, then re-run |
 | watchdog unit stuck in `activating` | an old unit without `TimeoutStartSec`: stop it, then run `./install-units.sh` |
+| the whole phone froze after `run`; `adb shell` and `su` hang | a breakpoint in a shared system library stopped every process that uses it: reboot the phone (`adb reboot`). See [Talking to the debugger](#talking-to-the-debugger) |
 | `status` or `cancel_run` hangs | another call is waiting for a breakpoint; it returns within 90 s |
 | daemon won't start | read the device log shown by the script; usually a kernel without eBPF/uprobes, or SELinux state changed after an update |
 | port already in use, or `restore.sh` says the endpoint is unreachable while a daemon exists | a stale daemon on the wrong port or started without `--mcp`: `./restore.sh restart --force` |

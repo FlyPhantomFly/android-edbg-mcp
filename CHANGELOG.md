@@ -12,6 +12,10 @@
 - A push is checked before it replaces the phone's binary, and the installed file
   belongs to root.
 
+### Documentation
+
+- Warn that a breakpoint in a shared system library freezes the whole phone.
+
 ### Added
 
 - `restore.sh status`, `restart` and `stop`.

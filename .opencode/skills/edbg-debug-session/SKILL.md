@@ -9,6 +9,13 @@ Drives the `edbg` MCP server. If its tools are not available, the server is not
 enabled in this client; tell the user (setup is in `usage.md`). If calls fail to
 connect, use the `edbg-bridge-ops` skill.
 
+**Never set a breakpoint in a shared system library** (`libc.so`, `libart.so`,
+anything under `/system`, `/apex` or `/vendor`). The probe stops every process
+that reaches the address, not just the target app. `open` in `libc.so` froze a
+whole phone, including `su` and `adb shell`, and only a reboot is left then. Check
+`library_path` in the `break` reply before `run`: it must be inside the app's own
+directory under `/data/app/`.
+
 ## Before touching the device
 
 - Get the breakpoint offset from static analysis (IDA, Ghidra). `break` takes a

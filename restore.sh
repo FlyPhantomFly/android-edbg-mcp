@@ -116,6 +116,7 @@ probe() {   # probe [status]
   code="${HTTP_CODE}"
   sid="$(tr -d '\r' <"${TMP}/headers" | awk 'tolower($1)=="mcp-session-id:"{print $2}')"
   if [ "${1:-}" = status ] && [ "${code}" = 200 ]; then
+    mcp_post '{"jsonrpc":"2.0","method":"notifications/initialized"}' "${sid}"
     mcp_post '{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"edbg://runtime/status"}}' "${sid}"
     # The text is one JSON string; turn its \n escapes into lines.
     if [ "${HTTP_CODE}" = 200 ] && grep -q 'Target Selected' "${TMP}/body"; then
