@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 - 2026-12-22
 
 ### Security
 
@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- `cancel_run` or `quit` while stopped at a breakpoint no longer leaves eDBG unable to
+  report later hits. Upstream's v2.3.0 needs a restart after that.
 - The systemd units no longer kill an adb server they started, which dropped every
   adb forward on the host.
 - A phone that stops answering is not mistaken for one without a running daemon.

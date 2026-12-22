@@ -30,7 +30,11 @@ the stopped-only tools during a review.
 - Upstream is ShinoLeah/eDBG. The release asset is a bare ELF, not a zip.
   Tag `v2.3.0` is commit `00063c9`.
 - A uprobe stops every process that reaches the address. Never use a system library
-  for a live test; `open` in `libc.so` froze the whole phone.
+  for a live test; `open` in `libc.so` froze the whole phone. Use an app whose
+  library nothing else maps, ideally a throwaway one.
+- After changing the phone binary, test on one daemon without restarting it: run to a
+  hit, `quit` while stopped, attach and run again. A single session misses bugs in
+  the state that is left behind.
 - The known local bugs are BTF pairing (release build) and the kernel-wide
   perf kprobe that SIGSTOPs unrelated processes when a hardware/perf
   breakpoint is used. v2.3.0's MCP mode never creates one; interactive eDBG can.

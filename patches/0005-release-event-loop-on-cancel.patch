@@ -1,0 +1,77 @@
+Keep handling breakpoints after cancel_run or quit at a stop. The event loop waits
+for a continue after each hit; neither tool sent one, so no later breakpoint was
+reported until eDBG was restarted.
+
+diff --git a/cli/mcp_support.go b/cli/mcp_support.go
+index 41ed1f3..4651154 100644
+--- a/cli/mcp_support.go
++++ b/cli/mcp_support.go
+@@ -123,6 +123,14 @@ func (this *Client) MarkStandby() {
+ 	this.MCP.stopped = false
+ }
+ 
++// ReleaseStop lets the event loop leave a breakpoint hit without a continue.
++// It waits for NotifyContinue after every hit; if nobody sends it, no later hit
++// is ever handled. Call it only when the target was stopped.
++func (this *Client) ReleaseStop() {
++	this.Working = false
++	this.NotifyContinue <- true
++}
++
+ func (this *Client) ResetMCPState() {
+ 	this.MCP.mu.Lock()
+ 	defer this.MCP.mu.Unlock()
+diff --git a/event/listener.go b/event/listener.go
+index 23f050d..1334a7b 100644
+--- a/event/listener.go
++++ b/event/listener.go
+@@ -120,7 +120,14 @@ func (this *EventListener) PassEvent(IsHardware bool) {
+ 	this.client.NotifyContinue <- true
+ }
+ func (this *EventListener) WorkEvent(data []byte) {
+-	if this.client == nil || this.client.Process == nil {
++	if this.client == nil {
++		return
++	}
++	if this.client.Process == nil {
++		// The session ended while this hit was queued: resume the process and
++		// do not leave the event loop waiting for a continue.
++		syscall.Kill(int(this.ByteOrder.Uint32(data[4:8])), syscall.SIGCONT)
++		this.client.NotifyContinue <- true
+ 		return
+ 	}
+ 	process := this.client.Process
+diff --git a/mcp/server.go b/mcp/server.go
+index 1163395..3f66afa 100644
+--- a/mcp/server.go
++++ b/mcp/server.go
+@@ -889,10 +889,14 @@ func (this *Server) handleCancelRun() (map[string]interface{}, error) {
+ 			return this.wrapToolError("cancel_run", "runtime_error", err.Error(), nil, nil), err
+ 		}
+ 	}
++	wasStopped := this.client.IsStopped()
+ 	if this.client.Process != nil {
+ 		_ = this.client.Process.Continue()
+ 	}
+ 	this.client.MarkStandby()
++	if wasStopped {
++		this.client.ReleaseStop()
++	}
+ 
+ 	return this.successToolResult("cancel_run", "Current run cancelled. The session returned to standby.", map[string]interface{}{
+ 		"cancelled": true,
+@@ -1962,10 +1966,14 @@ func (this *Server) resetTarget() error {
+ 			return err
+ 		}
+ 	}
++	wasStopped := this.client.IsStopped()
+ 	if this.client.Process != nil {
+ 		_ = this.client.Process.Continue()
+ 	}
+ 	this.client.ClearTarget()
++	if wasStopped {
++		this.client.ReleaseStop()
++	}
+ 	return nil
+ }
+ 

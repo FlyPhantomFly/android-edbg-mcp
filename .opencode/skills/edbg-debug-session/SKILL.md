@@ -11,7 +11,7 @@ connect, use the `edbg-bridge-ops` skill.
 
 **Never set a breakpoint in a shared system library** (`libc.so`, `libart.so`,
 anything under `/system`, `/apex` or `/vendor`). The probe stops every process
-that reaches the address, not just the target app. `open` in `libc.so` froze a
+that reaches the address, including commands eDBG itself needs to resume them. `open` in `libc.so` froze a
 whole phone, including `su` and `adb shell`, and only a reboot is left then. Check
 `library_path` in the `break` reply before `run`: it must be inside the app's own
 directory under `/data/app/`. The build in `bin/` refuses such breakpoints; do not
@@ -42,7 +42,7 @@ rely on that, because the phone may run another build.
    gives nothing useful), `examine`, `list`, `info_thread`.
    Give `examine`, `list`, `dump` and `write_memory` an **absolute address or a
    register expression** (`x0`, `sp+0x10`, `pc`), never a library offset: v2.3.0
-   can resolve offsets to the wrong address. Check `address` in the reply.
+   fails on those or resolves them to the wrong address. Check `address` in the reply.
 6. `continue` for the next hit.
 7. `quit` when finished. It resumes the app and clears breakpoints; the server
    keeps running.
@@ -67,6 +67,7 @@ to return to standby with the target and breakpoints kept.
 
 | Symptom | Likely cause |
 |---|---|
+| No hit, though an earlier run did hit | a build without this repo's patch 0005: `cancel_run` or `quit` at a stop breaks later hits until `./restore.sh restart` |
 | No hit | wrong offset or library build, code path not reached, or a thread filter is set (`thread` `list`) |
 | `run`/`continue` fails to arm probes | an instruction uprobes cannot patch: move the breakpoint to a nearby instruction. Also more than 20 enabled, or about two dozen created since `attach`: deleted ones still count, so `quit` and start again |
 | Status `exited` | the app crashed or detected the debugger; read logcat, then `cancel_run` |

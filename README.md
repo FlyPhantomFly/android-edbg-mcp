@@ -94,6 +94,7 @@ upstream's release binary pairs its embedded `ebpf_module.o` with a stale
 `min_core_btf`; probes fail on kernels without `CONFIG_DEBUG_INFO_BTF`
 ([upstream issue #40](https://github.com/ShinoLeah/eDBG/issues/40)). The
 rebuild also listens on loopback only and prints the full eBPF verifier log when
-a probe fails to load, and it refuses breakpoints in shared system libraries; the
-changes are in `patches/`. This repo adds the restore and watchdog scripts, the
+a probe fails to load, refuses breakpoints in shared system libraries, and keeps
+reporting hits after `cancel_run` or `quit` at a stop; the changes are in
+`patches/`. This repo adds the restore and watchdog scripts, the
 systemd units, the rebuilt binary, the local docs, and the agent skills.

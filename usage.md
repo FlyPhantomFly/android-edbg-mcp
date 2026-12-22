@@ -118,22 +118,29 @@ look at the state during a wait, read the `edbg://runtime/status` resource,
 which does not queue. All clients also share one debug context, so one client's
 `attach` or `quit` affects the others.
 
-**Only set breakpoints in the app's own libraries.** The probe has no process
-filter: it sends SIGSTOP to every process that reaches the address. A breakpoint
-on a common function in a shared system library such as `libc.so` freezes the
+**Only set breakpoints in the app's own libraries.** The probe stops every process
+that reaches the address. eDBG resumes the ones that are not the target, but it runs
+commands such as `ps` to tell them apart, and those stop too. A breakpoint on a
+common function in a shared system library such as `libc.so` therefore freezes the
 whole phone, including `su` and `adb shell`, and `run` then never returns. This
 was observed with `open` in `libc.so`, and only a reboot helped. The bundled build
 refuses breakpoints in libraries under `/system`, `/apex`, `/vendor` and similar
 paths; other builds do not.
 
-Address forms in v2.3.0 have two traps, found by reading the source:
+Address forms in v2.3.0 have two traps:
 
-- `break` accepts an absolute address but converts it to a file offset twice, so
-  it can land in the wrong place. Give it the virtual offset instead.
-- `examine`, `list`, `dump` and `write_memory` can resolve a bare offset or
-  `lib.so+0xOFFSET` to the wrong address, sometimes the library base itself. Give
+- `break` accepts an absolute address but converts it to a file offset twice. That
+  can fail with `not found in any loadable segment`, or land in the wrong place.
+  Give it the virtual offset instead.
+- `examine`, `list`, `dump` and `write_memory` do not resolve a bare offset or
+  `lib.so+0xOFFSET` reliably: they can fail with `bad address` or `Cannot find
+  address`, or, from reading the source, use the wrong one. Give
   them an absolute address or a register expression such as `x0`, `sp+0x10` or
   `pc`, and check the `address` field in the reply.
+
+In builds without this repo's patch 0005, `cancel_run` or `quit` while the app is
+stopped at a breakpoint leaves eDBG unable to report any later hit, even after a new
+`attach`. Run `./restore.sh restart` to recover.
 
 Breakpoint numbers are not reused after `delete_breakpoint`, and only about two
 dozen are usable. If new breakpoints stop loading in a long session, `quit` and
@@ -290,6 +297,7 @@ Shell exports do not reach the systemd user manager. `install-units.sh` stores
 | `could not read /data/local/tmp/eDBG` | adb dropped or timed out mid-run: check `adb devices`, then re-run |
 | watchdog unit stuck in `activating` | an old unit without `TimeoutStartSec`: stop it, then run `./install-units.sh` |
 | the whole phone froze after `run`; `adb shell` and `su` hang | a breakpoint in a shared system library stopped every process that uses it: reboot it with `adb reboot`, or by holding the power key if adb is dead too. See [Talking to the debugger](#talking-to-the-debugger) |
+| `run` never reports a hit, though it did earlier | a build without patch 0005, after `cancel_run` or `quit` at a stop: `./restore.sh restart`, or deploy the bundled build |
 | `status` or `cancel_run` hangs | another call is waiting for a breakpoint; it returns within 90 s |
 | daemon won't start | read the device log shown by the script; usually a kernel without eBPF/uprobes, or SELinux state changed after an update |
 | port already in use, or `restore.sh` says the endpoint is unreachable while a daemon exists | a stale daemon on the wrong port or started without `--mcp`: `./restore.sh restart --force` |
