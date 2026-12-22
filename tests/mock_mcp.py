@@ -1,4 +1,6 @@
-"""Mock MCP endpoint: mock_mcp.py STATUS LOGFILE [TARGET]. Prints its port.
+"""Mock MCP endpoint: mock_mcp.py STATUS LOGFILE [TARGET [PORT]].
+
+Prints its port, which is a free one unless PORT is given.
 
 TARGET is what edbg://runtime/status reports: idle (default), attached, or none
 to answer that resource with an error.
@@ -51,6 +53,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+port = int(sys.argv[4]) if len(sys.argv) > 4 else 0
+server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
 print(server.server_port, flush=True)
 server.serve_forever()

@@ -189,12 +189,26 @@ fi
 
 # pidof avoids parsing `ps` output, which can hang or short-circuit under
 # pipefail (ps ... | grep -q exits early and may SIGPIPE the writer).
+# Prints a pid, "none", or nothing when the phone did not answer.
 device_pid() {
-  adb_t shell "su -c 'pidof eDBG'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}'
+  adb_t shell "su -c 'pidof eDBG || echo none'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}' || true
+}
+# Sets pid, empty when eDBG is not running. No answer is an error: taking it for
+# "not running" would start a second daemon, or report a stop that never happened.
+find_daemon() {
+  pid="$(device_pid)"
+  case "${pid}" in
+    none) pid="" ;;
+    '') echo "[FAIL] cannot tell whether eDBG is running on ${SERIAL} (adb failed or timed out)" >&2; exit 1 ;;
+  esac
+}
+set_forward() {
+  adb_t forward "tcp:${PORT}" "tcp:${PORT}" >/dev/null \
+    || { echo "[FAIL] adb forward failed or timed out; is host port ${PORT} in use?" >&2; exit 1; }
 }
 
 if [ "${CMD}" = status ]; then
-  pid="$(device_pid || true)"
+  find_daemon
   echo "device:   ${SERIAL} (root ok)"
   echo "daemon:   ${pid:+running, pid }${pid:-not running}"
   if [ -n "${pid}" ]; then
@@ -228,10 +242,11 @@ if [ "${CMD}" = status ]; then
 fi
 
 if [ "${CMD}" = restart ] || [ "${CMD}" = stop ]; then
-  if [ -n "$(device_pid || true)" ]; then
+  find_daemon
+  if [ -n "${pid}" ]; then
     if [ "${FORCE}" -ne 1 ]; then
       # The forward may be down while a session is live, so set it before asking.
-      adb_t forward "tcp:${PORT}" "tcp:${PORT}" >/dev/null
+      set_forward
       probe status
       if [ ! -s "${TMP}/status" ]; then
         echo "[FAIL] cannot tell whether a debug session is live (HTTP ${HTTP_CODE}); use --force to stop anyway" >&2
@@ -244,9 +259,8 @@ if [ "${CMD}" = restart ] || [ "${CMD}" = stop ]; then
     echo "[..] stopping eDBG on ${SERIAL}"
     # SIGTERM: eDBG resumes the target app before it exits.
     adb_t shell "su -c 'pkill eDBG'" >/dev/null || true
-    pid=x
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-      pid="$(adb_t shell "su -c 'pidof eDBG || echo none'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}' || true)"
+      pid="$(device_pid)"
       if [ "${pid}" = none ]; then break; fi
       sleep 1
     done
@@ -279,12 +293,15 @@ fi
 # so an interrupted push cannot leave a broken binary. The result belongs to
 # root: it runs as root, so the adb shell user should not be able to edit it.
 push_bin() {
-  ADB_TIMEOUT=120 adb_t push "${LOCAL_BIN}" "${DEVICE_BIN}.new" >/dev/null
+  ADB_TIMEOUT=120 adb_t push "${LOCAL_BIN}" "${DEVICE_BIN}.new" >/dev/null \
+    || { echo "[FAIL] push failed or timed out; ${DEVICE_BIN} was not changed" >&2; exit 1; }
   if [ "$(adb_t shell "su -c 'md5sum ${DEVICE_BIN}.new'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}')" != "${local_md5}" ]; then
+    adb_t shell "su -c 'rm -f ${DEVICE_BIN}.new'" >/dev/null 2>&1 || true
     echo "[FAIL] the pushed copy does not match ${LOCAL_BIN##*/}; ${DEVICE_BIN} was not changed" >&2
     exit 1
   fi
-  adb_t shell "su -c 'chown root:root ${DEVICE_BIN}.new && chmod 755 ${DEVICE_BIN}.new && mv -f ${DEVICE_BIN}.new ${DEVICE_BIN}'" >/dev/null
+  adb_t shell "su -c 'chown root:root ${DEVICE_BIN}.new && chmod 755 ${DEVICE_BIN}.new && mv -f ${DEVICE_BIN}.new ${DEVICE_BIN}'" >/dev/null \
+    || { echo "[FAIL] could not install ${DEVICE_BIN}" >&2; exit 1; }
 }
 remote_md5="$(adb_t shell "su -c '[ -e ${DEVICE_BIN} ] && md5sum ${DEVICE_BIN} || echo missing'" 2>/dev/null | tr -d '\r' | awk 'NR==1{print $1}' || true)"
 local_md5="$(md5sum "${LOCAL_BIN}" 2>/dev/null | awk '{print $1}')"
@@ -298,7 +315,8 @@ elif [ "${remote_md5}" != "${local_md5}" ]; then
   if [ "${EDBG_FORCE_PUSH:-0}" = "1" ]; then
     echo "[..] pushing ${LOCAL_BIN##*/} (EDBG_FORCE_PUSH=1)"
     push_bin
-    if [ -n "$(device_pid || true)" ]; then
+    find_daemon
+    if [ -n "${pid}" ]; then
       echo "[warn] the running daemon still uses the old build; run: ${0##*/} restart"
     fi
   else
@@ -310,7 +328,8 @@ else
 fi
 
 # 2) device-side daemon -------------------------------------------------------
-pid="$(device_pid || true)"
+started=0
+find_daemon
 if [ -n "${pid}" ]; then
   echo "[ok] eDBG daemon already running on device (${SERIAL}, pid ${pid})"
 else
@@ -320,14 +339,15 @@ else
   # eDBG can arm a kernel-wide kprobe on perf_output_sample whose
   # bpf_send_signal(19) SIGSTOPs ANY process generating perf events (ColorOS
   # perf framework profiles shell activity) — every adb shell freezes at exit.
-  adb_t shell "su -c 'nohup ${DEVICE_BIN} --mcp --prefer uprobe --mcp-port ${PORT} </dev/null >/data/local/tmp/edbg_mcp.log 2>&1 &'"
-  pid=""
+  adb_t shell "su -c 'nohup ${DEVICE_BIN} --mcp --prefer uprobe --mcp-port ${PORT} </dev/null >/data/local/tmp/edbg_mcp.log 2>&1 &'" \
+    || echo "[warn] the start command failed or timed out; checking for the daemon anyway" >&2
   for _ in 1 2 3 4 5; do
     sleep 1
-    pid="$(device_pid || true)"
-    if [ -n "${pid}" ]; then break; fi
+    pid="$(device_pid)"
+    if [ -n "${pid}" ] && [ "${pid}" != none ]; then break; fi
   done
-  if [ -n "${pid}" ]; then
+  if [ -n "${pid}" ] && [ "${pid}" != none ]; then
+    started=1
     echo "[ok] eDBG daemon started on device (pid ${pid})"
   else
     echo "[FAIL] daemon did not start; device log:" >&2
@@ -337,11 +357,17 @@ else
 fi
 
 # 3) host-side adb forward ----------------------------------------------------
-adb_t forward "tcp:${PORT}" "tcp:${PORT}" >/dev/null
+set_forward
 echo "[ok] adb forward tcp:${PORT} -> tcp:${PORT} (${SERIAL})"
 
 # 4) verify -------------------------------------------------------------------
 probe
+# A daemon that was just started may need a moment before it listens.
+for _ in 1 2 3 4 5 6 7 8; do
+  if [ "${HTTP_CODE}" = "200" ] || [ "${started}" -eq 0 ]; then break; fi
+  sleep 1
+  probe
+done
 if [ "${HTTP_CODE}" = "200" ]; then
   echo "[ok] MCP endpoint reachable at ${URL}"
   echo "     reconnect the client: /mcps to check, opencode reload (or restart) to retry"

@@ -122,8 +122,9 @@ which does not queue. All clients also share one debug context, so one client's
 filter: it sends SIGSTOP to every process that reaches the address. A breakpoint
 on a common function in a shared system library such as `libc.so` freezes the
 whole phone, including `su` and `adb shell`, and `run` then never returns. This
-was observed with `open` in `libc.so`. Without a working shell, the way out is a
-reboot.
+was observed with `open` in `libc.so`, and only a reboot helped. The bundled build
+refuses breakpoints in libraries under `/system`, `/apex`, `/vendor` and similar
+paths; other builds do not.
 
 Address forms in v2.3.0 have two traps, found by reading the source:
 
@@ -198,8 +199,8 @@ session only, put the entry in a file and pass it with `--mcp-config`:
 For other clients, the upstream installer writes each client's native format
 (JSON or TOML; Codex lands in `~/.codex/config.toml`). The copy in `bin/` is
 the Linux aarch64 build: on an x86-64 host it runs when aarch64 binfmt
-emulation is registered (it is on this host), and fails with `Exec format
-error` when it is not. On such a host, download the matching
+emulation is registered, and fails with `Exec format error` when it is not. In
+that case, download the matching
 `edbg-mcp-install_<os>_<arch>` from the upstream release instead.
 
 The installer's OpenCode template writes the older flat `mcp.<name>` shape.
@@ -227,7 +228,17 @@ ANDROID_SERIAL=<serial> ./install-units.sh
 emulator counts). It and `EDBG_PORT` are kept in a drop-in,
 `<unit>.d/local.conf`, so you can run `./install-units.sh` again after pulling
 changes without repeating them. `--dry-run` shows what would change, and replaced
-files are saved as `.bak`.
+files are saved as `.bak`. Other `Environment=` lines added to a unit file by hand
+are not carried over; the installer names them.
+
+To forget a saved serial or port, delete both `local.conf` files and run the
+installer again. To remove everything:
+
+```bash
+systemctl --user disable --now edbg-mcp-restore.service edbg-mcp-watch.timer
+rm -r ~/.config/systemd/user/edbg-mcp-*
+systemctl --user daemon-reload
+```
 
 `edbg-mcp-restore.service` runs `restore.sh` once when the user manager
 starts. It sets `EDBG_WAIT=10`, so it gives the phone ten seconds to
@@ -238,7 +249,8 @@ going red.
 the user manager starts later) and every two minutes after that. It calls
 `restore.sh` only when the probe is not HTTP 200. This is what repairs the
 forward after an adb-server restart or a replug. It does not restart a daemon
-that is running but wedged; use `./restore.sh restart --force`.
+that is running but wedged, because a wedged one can still answer the probe; use
+`./restore.sh restart --force`.
 
 Logs:
 
@@ -271,11 +283,13 @@ Shell exports do not reach the systemd user manager. `install-units.sh` stores
 | restore says `[skip] no adb device` | plug the phone in; check `adb devices` for `unauthorized` |
 | `'adb devices' did not answer` or `failed` | `adb kill-server`, then re-run; this drops every adb forward |
 | `timeout not found` | install GNU coreutils; the script bounds every adb call with it |
+| `cannot tell whether eDBG is running` | adb or `su` stopped answering: check that `adb shell` works, then re-run |
+| every adb forward disappears after the watchdog runs | an old unit without `KillMode=process`; systemd kills the adb server it started: run `./install-units.sh` |
 | `several adb devices attached` | `ANDROID_SERIAL=<serial> ./restore.sh`; for the units, `ANDROID_SERIAL=<serial> ./install-units.sh` |
 | `no root on <serial>` | grant `su` to the adb shell in the root manager; if it is granted, adb is hanging, so try `adb reconnect` |
 | `could not read /data/local/tmp/eDBG` | adb dropped or timed out mid-run: check `adb devices`, then re-run |
 | watchdog unit stuck in `activating` | an old unit without `TimeoutStartSec`: stop it, then run `./install-units.sh` |
-| the whole phone froze after `run`; `adb shell` and `su` hang | a breakpoint in a shared system library stopped every process that uses it: reboot the phone (`adb reboot`). See [Talking to the debugger](#talking-to-the-debugger) |
+| the whole phone froze after `run`; `adb shell` and `su` hang | a breakpoint in a shared system library stopped every process that uses it: reboot it with `adb reboot`, or by holding the power key if adb is dead too. See [Talking to the debugger](#talking-to-the-debugger) |
 | `status` or `cancel_run` hangs | another call is waiting for a breakpoint; it returns within 90 s |
 | daemon won't start | read the device log shown by the script; usually a kernel without eBPF/uprobes, or SELinux state changed after an update |
 | port already in use, or `restore.sh` says the endpoint is unreachable while a daemon exists | a stale daemon on the wrong port or started without `--mcp`: `./restore.sh restart --force` |

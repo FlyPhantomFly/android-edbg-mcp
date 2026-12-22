@@ -30,7 +30,14 @@ installed() {   # installed VARIABLE
 serial="${ANDROID_SERIAL:-$(installed ANDROID_SERIAL)}"
 port="${EDBG_PORT:-$(installed EDBG_PORT)}"
 case "${serial}" in *[!A-Za-z0-9._:-]*) echo "[FAIL] unexpected characters in ANDROID_SERIAL" >&2; exit 1 ;; esac
-case "${port}" in *[!0-9]*) echo "[FAIL] EDBG_PORT must be a number" >&2; exit 1 ;; esac
+case "${port}" in
+  '') ;;
+  *[!0-9]*|0*|??????*) echo "[FAIL] EDBG_PORT must be between 1 and 65535, got ${port}" >&2; exit 1 ;;
+  *) [ "${port}" -le 65535 ] || { echo "[FAIL] EDBG_PORT must be between 1 and 65535, got ${port}" >&2; exit 1; } ;;
+esac
+if [ "${DRY}" -eq 0 ] && ! command -v systemctl >/dev/null 2>&1; then
+  echo "[FAIL] systemctl not found; these units need systemd" >&2; exit 1
+fi
 case "${REPO_DIR}" in *[\"\\\$]*) echo "[FAIL] the repo path contains a quote, backslash or dollar sign" >&2; exit 1 ;; esac
 
 NEW="$(mktemp -d)"
@@ -57,6 +64,12 @@ cp "${REPO_DIR}/systemd/edbg-mcp-watch.timer" "${NEW}/"
 echo "repo:   ${REPO_DIR}"
 echo "serial: ${serial:-(none: any single device)}"
 echo "port:   ${port:-(default)}"
+# Settings someone added to a unit file by hand would vanish with the update.
+for s in ${SERVICES}; do
+  { grep '^Environment=' "${DEST}/${s}" 2>/dev/null || true; } \
+    | grep -vE '^Environment="?(ANDROID_SERIAL|EDBG_PORT|EDBG_WAIT)=' \
+    | sed "s/^/[warn] ${s}: not carried over: /" || true
+done
 (cd "${NEW}" && find . -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do
   if cmp -s "${NEW}/${f}" "${DEST}/${f}"; then echo "[ok] ${f} is current"; continue; fi
   if [ "${DRY}" -eq 1 ]; then

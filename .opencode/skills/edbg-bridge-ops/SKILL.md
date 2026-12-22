@@ -34,6 +34,8 @@ requires HTTP 200 from an MCP initialize.
   so ask first if other tools are using adb.
 - `several adb devices attached` lists the serials; pick one with
   `ANDROID_SERIAL`.
+- `cannot tell whether eDBG is running` means the phone stopped answering, not that
+  the daemon is down.
 - `no root` means `su` was denied or adb hung. Nothing has been changed yet.
 - A failure on the daemon line prints `/data/local/tmp/edbg_mcp.log`.
 - A failure on the endpoint line with a daemon still running usually means a
@@ -101,10 +103,10 @@ predates `TimeoutStartSec`: stop it and update it.
 
 ## Guardrails
 
-- The MCP server has no authentication and listens on all of the phone's
-  addresses, IPv4 and IPv6 (port 19810 by default). Keep the device on a trusted
-  network, or block the port with both `iptables` and `ip6tables` (commands in
-  `usage.md`). Ask before changing firewall rules on the device.
+- The MCP server has no authentication. The build in `bin/` listens on the phone's
+  loopback only; others listen on every address. If `./restore.sh status` says
+  "every phone interface", tell the user and offer to deploy the bundled build.
+  Ask before changing firewall rules on the device.
 - Do not run `pkill eDBG` directly; `./restore.sh stop` checks for a live session.
 - Do not call `quit` just to test connectivity; it clears the shared attach
   state for other clients.

@@ -11,7 +11,8 @@
 > prefer `opencode mcp add` or that shape.
 > Treat the tool-policy details below as upstream context; the server's
 > `edbg://guide/mcp` resource and `../usage.md` are authoritative. In
-> particular, `run` force-stops the app before launching it.
+> particular, this repo's build listens on loopback only and refuses breakpoints
+> in shared system libraries, and `run` force-stops the app before launching it.
 
 ## Overview
 

@@ -6,9 +6,9 @@ description: Review or audit this repo before trusting a change or a release. Us
 # eDBG bridge review
 
 Review the repo as it ships: the shell scripts, three systemd units, two
-binaries and the patches they are built from, the docs, and the skills. Read the newest file in `reports/` first, if
-any, and say which of its findings are still open. The goal is evidence, not a
-style pass.
+binaries, the patches for the phone binary, the docs, and the skills. Read the
+newest file in `reports/` first, if any, and say which of its findings are still
+open. The goal is evidence, not a style pass.
 
 Stay read-only unless the user asks for fixes. A live debug session belongs to
 another client: safe MCP calls are `status`, `tools/list`, and
@@ -29,13 +29,15 @@ the stopped-only tools during a review.
   here, so test rather than assuming it is ignored.
 - Upstream is ShinoLeah/eDBG. The release asset is a bare ELF, not a zip.
   Tag `v2.3.0` is commit `00063c9`.
+- A uprobe stops every process that reaches the address. Never use a system library
+  for a live test; `open` in `libc.so` froze the whole phone.
 - The known local bugs are BTF pairing (release build) and the kernel-wide
   perf kprobe that SIGSTOPs unrelated processes when a hardware/perf
   breakpoint is used. v2.3.0's MCP mode never creates one; interactive eDBG can.
 - The upstream clone used for source checks is `~/github/eDBG`; the server is
   `mcp/server.go`.
-- `bin/eDBG_v2.3.0` has diagnostic source changes on top of the tag
-  (`vcs.modified=true`), so it is not a pure rebuild.
+- `bin/eDBG_v2.3.0-local1` is the tag plus `patches/`, built by `build.sh`. A
+  rebuild with the same toolchain must match `SHA256SUMS`.
 
 ## Static checks
 
@@ -46,7 +48,8 @@ tests/run.sh                                                      # stub adb, no
 systemd-analyze --user verify systemd/*.service systemd/*.timer
 git ls-files -s
 file bin/*
-go version -m bin/eDBG_v2.3.0
+sha256sum -c SHA256SUMS
+go version -m bin/eDBG_v2.3.0-local1
 ```
 
 `bin/edbg-mcp-install_linux_arm64` must be mode `100755`; a `644` file makes
@@ -75,6 +78,10 @@ misses these traps, so check them by hand:
   non-numeric or out-of-range port before running adb or curl.
 - A `while read` loop fed by a pipe runs in a subshell; counters updated
   inside it are lost.
+- An empty answer from adb is not a negative one. `pidof` that timed out must not
+  read as "not running".
+- systemd kills what a finished oneshot unit leaves behind, including an adb server
+  started by it. The units need `KillMode=process`.
 - `set -e` does not exit on a failed command inside an `if`/`||` context, but
   it does inside a bare pipeline. Check every ambiguous command substitution.
 - Quoting through `adb shell "su -c '...'"` needs attention: the host shell
@@ -88,7 +95,7 @@ With several devices attached, `export ANDROID_SERIAL=<serial>` first.
 adb devices
 adb shell "su -c 'pidof eDBG'"
 adb shell "su -c 'md5sum /data/local/tmp/eDBG'"
-md5sum bin/eDBG_v2.3.0
+md5sum bin/eDBG_v2.3.0-local1
 ./install-units.sh --dry-run
 ./restore.sh status
 adb shell "su -c 'tr \"\\0\" \" \" < /proc/<pid>/cmdline; echo'"
@@ -163,10 +170,11 @@ silent exit.
 
 ## Security checks
 
-- The unauthenticated MCP server listens on all interfaces, IPv4 and IPv6
-  (port 19810 by default). Test the phone's LAN, global IPv6 and link-local
-  addresses with a `ping` request; the README/usage must warn about what is
-  reachable.
+- The bundled build must listen on loopback only (`./restore.sh status`). Confirm
+  from the host that the phone's LAN, global IPv6 and link-local addresses refuse
+  port 19810. Upstream builds listen on all of them; the docs must say so.
+- `govulncheck` on the source shows which known Go vulnerabilities are reachable.
+  Ignore paths through `doUpdate`: its flags are commented out in v2.3.0.
 - `adb forward` is loopback on the host (`ss -ltnp | grep 19810` should show
   `127.0.0.1`) and does not restrict the device.
 - Binaries are large executable blobs: compare hashes with the release asset

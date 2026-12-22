@@ -56,7 +56,7 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
 | `edbg-bridge-check.sh` | Watchdog probe used by the systemd timer; exits 0 while the endpoint returns HTTP 200 |
 | `install-units.sh` | Installs or updates the systemd user units for this checkout |
 | `build.sh`, `patches/` | Reproducible build of eDBG from upstream source with this repo's patches |
-| `unfreeze.sh` | Device-side recovery: SIGCONT processes stuck in T state after the kprobe/SIGSTOP bug |
+| `unfreeze.sh` | Device-side recovery: SIGCONT every process stuck in T state after eDBG stopped it |
 | `bin/eDBG_v2.3.0-local1` | Device binary (aarch64), built by `build.sh` from the v2.3.0 commit (`00063c9`): listens on loopback only, with a corrected embedded BTF pairing and fuller eBPF verifier logging. Checksum in `SHA256SUMS` |
 | `bin/edbg-mcp-install_linux_arm64` | Upstream host installer (Linux aarch64, byte-identical to the v2.3.0 release asset). On x86-64 use the matching build unless aarch64 binfmt emulation is configured. For OpenCode V2 use `opencode mcp add`; the installer's OpenCode template writes the older flat `mcp.<name>` shape |
 | `docs/README_mcp_en.md` | Upstream MCP documentation, kept for reference; local notes at the top flag version differences |
@@ -94,5 +94,6 @@ upstream's release binary pairs its embedded `ebpf_module.o` with a stale
 `min_core_btf`; probes fail on kernels without `CONFIG_DEBUG_INFO_BTF`
 ([upstream issue #40](https://github.com/ShinoLeah/eDBG/issues/40)). The
 rebuild also listens on loopback only and prints the full eBPF verifier log when
-a probe fails to load; the changes are in `patches/`. This repo adds the restore and watchdog scripts, the
+a probe fails to load, and it refuses breakpoints in shared system libraries; the
+changes are in `patches/`. This repo adds the restore and watchdog scripts, the
 systemd units, the rebuilt binary, the local docs, and the agent skills.

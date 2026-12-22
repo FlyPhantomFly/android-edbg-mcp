@@ -8,6 +8,9 @@ Type=oneshot
 # oneshot units have no start timeout by default; one hung adb call would
 # otherwise block every later run.
 TimeoutStartSec=180
+# adb may start its server from here. By default systemd would kill that server
+# when this unit finishes, and every adb forward on the host with it.
+KillMode=process
 # With a second device or emulator attached, pin the phone:
 # Environment=ANDROID_SERIAL=<serial>
 # For a non-default port, add Environment=EDBG_PORT=<port> here too.

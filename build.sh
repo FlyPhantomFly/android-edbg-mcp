@@ -47,7 +47,7 @@ SUMS
 
 for p in "${REPO_DIR}"/patches/*.patch; do
   echo "[..] ${p##*/}"
-  patch -s -p1 <"${p}"
+  patch -s -p1 --fuzz=0 <"${p}"
 done
 
 echo "[..] eBPF module"
@@ -62,6 +62,9 @@ assets/bpftool gen min_core_btf "assets/${BTF1}" "assets/${MIN1}" assets/ebpf_mo
 assets/bpftool gen min_core_btf "assets/${BTF2}" "assets/${MIN2}" assets/ebpf_module.o
 
 echo "[..] eDBG"
+[ "$(go env GOVERSION)" = go1.24.4 ] || echo "[warn] $(go env GOVERSION), not go1.24.4: the result will not match SHA256SUMS" >&2
+# Settings inherited from the caller would change the result.
+unset CGO_CFLAGS CGO_CPPFLAGS CGO_CXXFLAGS CGO_LDFLAGS GOARM64 GOEXPERIMENT GODEBUG
 export GOFLAGS=-mod=mod GOTOOLCHAIN=local
 go run github.com/shuLhan/go-bindata/cmd/go-bindata -pkg assets -modtime 1 -mode 420 \
   -o assets/ebpf_probe.go config/config_syscall_*.json assets/ebpf_module.o \

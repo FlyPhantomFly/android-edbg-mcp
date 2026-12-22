@@ -1,0 +1,50 @@
+Refuse breakpoints in shared system libraries. The probe stops every process that
+reaches the address; one on open() in libc.so froze a whole phone, and only a
+reboot was left.
+
+diff --git a/mcp/server.go b/mcp/server.go
+index 981b200..1163395 100644
+--- a/mcp/server.go
++++ b/mcp/server.go
+@@ -15,6 +15,7 @@ import (
+ 	"net/http"
+ 	"net/url"
+ 	"os"
++	"path/filepath"
+ 	"regexp"
+ 	"strconv"
+ 	"strings"
+@@ -418,6 +419,10 @@ func (this *Server) callTool(ctx context.Context, name string, args map[string]i
+ 			err = fmt.Errorf("full path for library %s not found", address.LibInfo.LibName)
+ 			return this.wrapToolError(name, "invalid_state", err.Error(), nil, nil), err
+ 		}
++		if isSystemLibrary(address.LibInfo.LibPath) {
++			err = fmt.Errorf("refusing a breakpoint in the shared system library %s: every process that reaches it is stopped, which can freeze the whole phone; use a library that belongs to the app", address.LibInfo.LibPath)
++			return this.wrapToolError(name, "invalid_arguments", err.Error(), nil, nil), err
++		}
+ 		fileOffset, err := utils.ConvertVirtualOffsetToFileOffset(address.LibInfo.LibPath, virtualOffset)
+ 		if err != nil {
+ 			return this.wrapToolError(name, "invalid_arguments", err.Error(), nil, nil), err
+@@ -2320,6 +2325,22 @@ func randomSessionID() (string, error) {
+ 	return hex.EncodeToString(buf), nil
+ }
+ 
++// isSystemLibrary reports whether other processes map this library too. The probe
++// sends SIGSTOP without looking at the process, so a breakpoint there is not
++// limited to the target app. Libraries of preinstalled apps are private.
++func isSystemLibrary(path string) bool {
++	path = filepath.Clean(path)
++	if strings.Contains(path, "/app/") || strings.Contains(path, "/priv-app/") {
++		return false
++	}
++	for _, root := range []string{"/system", "/system_ext", "/apex", "/vendor", "/product", "/odm", "/linkerconfig"} {
++		if path == root || strings.HasPrefix(path, root+"/") {
++			return true
++		}
++	}
++	return false
++}
++
+ func validateOrigin(r *http.Request) error {
+ 	origin := strings.TrimSpace(r.Header.Get("Origin"))
+ 	if origin == "" || origin == "null" {

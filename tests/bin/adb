@@ -19,8 +19,10 @@ devices)
   echo ;;
 push)
   [ "$MODE" = push-hang ] && hang
+  [ "$MODE" = push-fail ] && { echo "adb: error: failed to copy" >&2; exit 1; }
   if [ "$MODE" = push-corrupt ]; then echo broken >"$ST/bin.new"; else cp "$2" "$ST/bin.new"; fi ;;
 forward)
+  [ "$MODE" = forward-hang ] && hang
   case "$2" in
   --list) [ -e "$ST/forward" ] && echo "phone1 tcp:${EDBG_PORT} tcp:${EDBG_PORT}"; exit 0 ;;
   --remove) rm -f "$ST/forward" ;;
@@ -34,8 +36,11 @@ shell)
     printf '0\r\n' ;;
   *"md5sum /data/local/tmp/eDBG.new"*) md5sum "$ST/bin.new" ;;
   *"chown root:root"*"mv -f"*) mv "$ST/bin.new" "$ST/bin" ;;
+  *pidof*) # answers "none" when no eDBG runs, like the script's own command
+    [ "$MODE" = pid-hang ] && hang
+    if [ -e "$ST/pid" ]; then echo 42; else echo none; fi ;;
+  *"rm -f /data/local/tmp/eDBG.new"*) rm -f "$ST/bin.new" ;;
   *pkill*) [ "$MODE" = wont-stop ] || rm -f "$ST/pid" ;;
-  *"pidof eDBG || echo none"*) if [ -e "$ST/pid" ]; then echo 42; else echo none; fi ;;
   *cmdline*) printf 'eDBG\0--mcp\0--prefer\0uprobe\0' ;;
   *"/proc/net/tcp"*)
     addr=0100007F; [ "$MODE" = exposed ] && addr=00000000000000000000000000000000
@@ -46,7 +51,6 @@ shell)
   *nohup*)
     echo start >>"$ST/starts"
     [ "$MODE" = no-start ] || { sleep 0.5; touch "$ST/pid"; } ;;
-  *pidof*) if [ -e "$ST/pid" ]; then echo 42; else exit 1; fi ;;
   *cat*) echo "device log here" ;;
   esac ;;
 esac

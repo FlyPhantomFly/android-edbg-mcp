@@ -10,6 +10,12 @@
 
 ### Fixed
 
+- The systemd units no longer kill an adb server they started, which dropped every
+  adb forward on the host.
+- A phone that stops answering is not mistaken for one without a running daemon.
+  `stop` could report success, and a repair could start a second daemon.
+- A daemon that was just started gets a few seconds to begin listening.
+- Failed pushes and forwards say what went wrong.
 - `restore.sh` reports a broken or hung adb as a failure. It used to print
   `[skip] no adb device attached` and exit 0, so the watchdog looked healthy.
 - An invalid `ADB_TIMEOUT` falls back to 20 seconds, and a missing `timeout`
@@ -17,10 +23,6 @@
 - Runs of `restore.sh` take turns, so two at once no longer start two daemons.
 - A push is checked before it replaces the phone's binary, and the installed file
   belongs to root.
-
-### Documentation
-
-- Warn that a breakpoint in a shared system library freezes the whole phone.
 
 ### Added
 
@@ -31,6 +33,9 @@
 
 ### Changed
 
+- The bundled binary refuses breakpoints in shared system libraries. The probe
+  stops every process that reaches the address, so one in `libc.so` froze a whole
+  phone.
 - The bundled binary is `bin/eDBG_v2.3.0-local1`, built with `build.sh`. It replaces
   `bin/eDBG_v2.3.0`.
 - The README is shorter; details are only in `usage.md`.

@@ -126,6 +126,30 @@ restore; rc 1; has "could not read"; not_called " push "; end
 begin "daemon does not start: device log shown" no-start fresh
 restore; rc 1; has "device log here"; end
 
+
+for c in up stop restart status; do
+  begin "daemon check hang is not 'not running': ${c}" pid-hang
+  ADB_TIMEOUT=1 restore "${c}"; rc 1; has "cannot tell whether eDBG is running"; starts 0; end
+done
+}
+
+failure_tests() {
+begin "forward hang is explained" forward-hang
+ADB_TIMEOUT=1 restore; rc 1; has "adb forward failed"; end
+
+begin "failed push is explained and leaves the old binary" push-fail
+echo other >"${ST}/bin"; EDBG_FORCE_PUSH=1 restore; rc 1; has "push failed"
+[ "$(cat "${ST}/bin")" = other ] || bad "binary was replaced"; end
+
+begin "a corrupted push cleans up after itself" push-corrupt
+EDBG_FORCE_PUSH=1; echo other >"${ST}/bin"; export EDBG_FORCE_PUSH; restore; unset EDBG_FORCE_PUSH
+rc 1; [ ! -e "${ST}/bin.new" ] || bad "temporary file left on the phone"; end
+
+begin "a daemon that listens late is waited for" normal fresh
+# The port is free now; the mock takes it about two seconds after the run starts.
+late="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')"
+( sleep 3; exec python3 "${HERE}/mock_mcp.py" 200 "${ST}/http" idle "${late}" ) >/dev/null 2>&1 & late_pid=$!
+EDBG_PORT="${late}" restore; rc 0; has "MCP endpoint reachable"; kill "${late_pid}" 2>/dev/null; end
 }
 
 lock_tests() {
@@ -233,6 +257,10 @@ grep -qF "ExecStart=\"${repo}/restore.sh\"" "${D}/edbg-mcp-restore.service" || b
 for u in restore watch; do
   grep -qx "Environment=ANDROID_SERIAL=phone1" "${D}/edbg-mcp-${u}.service.d/local.conf" || bad "${u}: no serial"
 done
+# Otherwise systemd kills an adb server started by the unit, and every forward with it.
+for u in restore watch; do
+  grep -qx "KillMode=process" "${D}/edbg-mcp-${u}.service" || bad "${u}: adb server would be killed"
+done
 grep -q "enable edbg-mcp-watch.timer" "${ST}/systemctl" || bad "timer not enabled"
 if command -v systemd-analyze >/dev/null; then
   touch "${repo}/restore.sh" "${repo}/edbg-bridge-check.sh"; chmod +x "${repo}"/*.sh
@@ -242,12 +270,16 @@ units; rc 0; not_has "wrote"; end
 
 begin "units: settings in old hand-edited copies are kept" normal
 mkdir -p "${ST}/config/systemd/user"
-printf '[Service]\nEnvironment=ANDROID_SERIAL=old1\nEnvironment=EDBG_PORT=1234\n' \
+printf '[Service]\nEnvironment=ANDROID_SERIAL=old1\nEnvironment=EDBG_PORT=1234\nEnvironment=ADB_TIMEOUT=60\n' \
   >"${ST}/config/systemd/user/edbg-mcp-watch.service"
 units; rc 0
 grep -qx "Environment=ANDROID_SERIAL=old1" "${D}/edbg-mcp-restore.service.d/local.conf" || bad "serial lost"
 grep -qx "Environment=EDBG_PORT=1234" "${D}/edbg-mcp-watch.service.d/local.conf" || bad "port lost"
-grep -q old1 "${D}/edbg-mcp-watch.service.bak" || bad "no backup"; end
+grep -q old1 "${D}/edbg-mcp-watch.service.bak" || bad "no backup"
+has "not carried over: Environment=ADB_TIMEOUT=60"; end
+
+begin "units: a bad port is rejected before writing" normal
+EDBG_PORT=70000 units; rc 1; has "EDBG_PORT must be"; [ ! -e "${D}" ] || bad "files written"; end
 
 begin "units: --dry-run writes nothing" normal
 units --dry-run; rc 0; has "would write"; [ ! -e "${D}" ] || bad "files written"
@@ -255,7 +287,7 @@ units --dry-run; rc 0; has "would write"; [ ! -e "${D}" ] || bad "files written"
 }
 
 # The groups share nothing but the mock servers, so they run side by side.
-GROUPS_ALL="device_tests selection_tests adb_tests hang_tests lock_tests endpoint_tests command_tests slow_stop_tests unit_tests"
+GROUPS_ALL="device_tests selection_tests adb_tests hang_tests failure_tests lock_tests endpoint_tests command_tests slow_stop_tests unit_tests"
 pids=()
 for g in ${GROUPS_ALL}; do
   ( trap - EXIT; group "$g" ) >"${TOP}/$g.out" 2>&1 &

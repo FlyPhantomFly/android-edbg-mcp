@@ -14,7 +14,8 @@ anything under `/system`, `/apex` or `/vendor`). The probe stops every process
 that reaches the address, not just the target app. `open` in `libc.so` froze a
 whole phone, including `su` and `adb shell`, and only a reboot is left then. Check
 `library_path` in the `break` reply before `run`: it must be inside the app's own
-directory under `/data/app/`.
+directory under `/data/app/`. The build in `bin/` refuses such breakpoints; do not
+rely on that, because the phone may run another build.
 
 ## Before touching the device
 
