@@ -3,14 +3,15 @@
 > **Local note:** this file is a copy of upstream's MCP README, kept for
 > reference. For eDBG v2.3.0 the claim below that `--mcp` forces
 > `-prefer uprobe` is correct: `main.go` sets `prefer = "uprobe"` when the
-> flag is present. Older builds may not do that, so this repo's `restore.sh`
-> passes `--prefer uprobe` explicitly rather than relying on it. See
+> flag is present, overriding any `--prefer` value. This repo's `restore.sh`
+> passes `--prefer uprobe` anyway, in case a later build changes that. See
 > `../usage.md` for the local behavior and the SIGSTOP failure that uprobe
 > preference avoids. Also, the installer's OpenCode template writes the older
 > flat `mcp.<name>` shape; OpenCode V2 documents `mcp.servers.<name>`, so
 > prefer `opencode mcp add` or that shape.
 > Treat the tool-policy details below as upstream context; the server's
-> `edbg://guide/mcp` resource and `../usage.md` are authoritative.
+> `edbg://guide/mcp` resource and `../usage.md` are authoritative. In
+> particular, `run` force-stops the app before launching it.
 
 ## Overview
 
