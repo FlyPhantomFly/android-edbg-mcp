@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 - 2026-12-22
 
 Run `./install-units.sh` to update the systemd units.
 
