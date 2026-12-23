@@ -1,5 +1,9 @@
 # Usage
 
+This is the reference for the scripts, the debugger tools and the settings. If you are
+new here, start with [Getting started](docs/getting-started.md), then
+[Your first debugging session](docs/debugging-guide.md).
+
 ## Bringing the bridge up
 
 After a reboot, a phone reconnect, an adb restart, or an unexplained
@@ -97,14 +101,17 @@ Only while stopped at a breakpoint hit:
 
 | Tool | What it does |
 |---|---|
-| `examine` | Read memory (length expression, or `ptr`/`str`/`int`) |
-| `dump` | Dump memory to a file **on the phone**, written as root and overwriting any existing file. Use an absolute path, then `adb pull` it |
+| `examine` | Read memory (length expression, or `ptr`/`str`/`int`). 16 bytes by default, 1 MiB at most |
+| `dump` | Dump memory to a file **on the phone**, written as root and overwriting any existing file. Use an absolute path, then `adb pull` it. Memory that cannot be read is written as zeros without a warning |
 | `list` | Disassemble at the current or a given address |
 | `backtrace` | Call stack (`unwind` or `fp` mode) |
 | `info_register` / `info_thread` | Registers, threads |
 | `set_symbol` | Name an address |
 | `write_memory` | Write hex bytes into memory |
-| `thread` | Thread filters (`list`/`add`/`name`/`del`/`all`) |
+| `thread` | Thread filters: `list` them, `add` by thread index, add by `name`, `del` by filter index, or clear them with `all`. `info_thread` shows both kinds of index |
+
+There are no stepping tools (`step`, `next`, `finish`, `until`) or memory watchpoints over
+MCP; those exist only in eDBG's own command line.
 
 Every wait (`run`, `continue`, `wait_stop`) is capped at 90000 ms on the
 server; `timeout_ms` is both the default and the maximum. A client with a
@@ -257,11 +264,10 @@ enumerate. With no device attached it exits 0 with a `[skip]` note rather than
 going red.
 
 `edbg-mcp-watch.timer` first fires 90 seconds after boot (or immediately if
-the user manager starts later) and every two minutes after that. It calls
-`restore.sh` only when the probe is not HTTP 200. This is what repairs the
-forward after an adb-server restart or a replug. It does not restart a daemon
-that is running but wedged, because a wedged one can still answer the probe; use
-`./restore.sh restart --force`.
+the user manager starts later) and every two minutes after that. It runs
+`edbg-bridge-check.sh`, which does nothing while eDBG answers and its tools work.
+When the endpoint is down it calls `restore.sh`, which repairs the forward after an
+adb-server restart or a replug.
 
 Logs:
 
@@ -285,14 +291,14 @@ eDBG had to be killed; then use `unfreeze.sh` (see below).
 
 | Variable | Default | Used by |
 |---|---|---|
-| `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh` |
+| `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh`, `install-units.sh` |
 | `EDBG_BIN` | `bin/eDBG_v2.3.0-local2` | `restore.sh` — local build to deploy |
 | `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary; use with `restart` so that it takes effect |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
 | `EDBG_LOCK_WAIT` | `120` | `restore.sh` — seconds to wait for another run to finish |
 | `EDBG_STUCK_AFTER` | `200` | `edbg-bridge-check.sh` — seconds the tools may be blocked before eDBG is restarted; keep it well above 90 |
-| `ANDROID_SERIAL` | unset | `restore.sh` and adb itself — required when several devices are attached |
+| `ANDROID_SERIAL` | unset | `restore.sh`, `install-units.sh` and adb itself — required when several devices are attached |
 
 Shell exports do not reach the systemd user manager. `install-units.sh` stores
 `EDBG_PORT` and `ANDROID_SERIAL` for the units; add any other variable with
