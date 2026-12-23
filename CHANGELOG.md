@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Run `./install-units.sh` to update the systemd units.
+
+### Added
+
+- The watchdog restarts an eDBG that answers but whose tools have been blocked for
+  200 seconds (`EDBG_STUCK_AFTER`), and one that is frozen. Normal waits are left alone.
+
+### Fixed
+
+- `restart --force` and `stop --force` kill an eDBG that ignores SIGTERM. They used to
+  give up.
+
 ## 1.2.1 - 2026-12-22
 
 To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.

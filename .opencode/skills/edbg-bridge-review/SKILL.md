@@ -73,6 +73,9 @@ misses these traps, so check them by hand:
   (`000000`) on a refused connection. Use `code="$(curl ...)" || code=000`.
 - A watchdog that tests only curl's exit status treats HTTP 404/500 as
   healthy. Require 200.
+- HTTP 200 to `initialize` does not prove that the tools work: they share a lock
+  that `initialize` does not take. Call the `status` tool too, and allow for a normal
+  90-second wait.
 - Device selection: test with two devices attached and with `ANDROID_SERIAL`
   naming an absent one. A failed adb or `su` call must not read as "binary
   missing". A stub `adb` earlier in `PATH` reproduces these without a phone.
@@ -138,6 +141,19 @@ adb forward --remove tcp:19810
 `edbg-bridge-check.sh` should exit silently on 200 and run `restore.sh` only
 when the probe is down. A 404 from a mock server must trigger a repair, not a
 silent exit.
+
+Frozen and stuck daemons, with the timer stopped and a throwaway app:
+
+```bash
+adb shell "su -c 'pkill -STOP eDBG'"; ./edbg-bridge-check.sh   # kills and restarts it
+EDBG_STUCK_AFTER=5 ./edbg-bridge-check.sh   # during a long run: restarts eDBG
+```
+
+To check that OpenCode sees the skills (the list may need a second try to fill):
+
+```bash
+opencode api GET "/api/skill?location%5Bdirectory%5D=$PWD"
+```
 
 ## Doc checks
 

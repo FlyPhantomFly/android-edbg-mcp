@@ -9,7 +9,7 @@ WORK="$(mktemp -d)"
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "${WORK}"' EXIT
 
 echo "local build" >"${WORK}/build"
-unset ANDROID_SERIAL EDBG_FORCE_PUSH EDBG_WAIT EDBG_LOCK_WAIT
+unset EDBG_STUCK_AFTER ANDROID_SERIAL EDBG_FORCE_PUSH EDBG_WAIT EDBG_LOCK_WAIT
 export PATH="${HERE}/bin:${PATH}" EDBG_BIN="${WORK}/build" ADB_TIMEOUT=2
 
 start_mock() {   # start_mock STATUS [TARGET] -> sets PORT
@@ -24,6 +24,9 @@ start_mock 200; OK_PORT="${PORT}"
 start_mock 404; BAD_PORT="${PORT}"
 start_mock 200 attached; BUSY_PORT="${PORT}"
 start_mock 200 none; MUTE_PORT="${PORT}"
+start_mock 200 stuck; STUCK_PORT="${PORT}"
+start_mock 200 busy; SLOW_PORT="${PORT}"
+start_mock 200 frozen; FROZEN_PORT="${PORT}"
 export EDBG_PORT="${OK_PORT}"
 
 n=0 failed=0
@@ -191,6 +194,31 @@ EDBG_PORT="${BAD_PORT}" run "${WORK}/repo/edbg-bridge-check.sh"; has "running re
 
 }
 
+stuck_tests() {
+begin "watchdog: blocked tools restart eDBG" normal
+EDBG_STUCK_AFTER=1 EDBG_PORT="${STUCK_PORT}" run "${WORK}/repo/edbg-bridge-check.sh"; rc 0
+has "blocked for 1s"; called pkill; starts 1
+grep -q "DELETE abc" "${TOP}/http.200stuck" || bad "probe session not deleted"; end
+
+begin "watchdog: a tool that is only busy is left alone" normal
+EDBG_PORT="${SLOW_PORT}" run "${WORK}/repo/edbg-bridge-check.sh"; rc 0
+[ -z "${OUT}" ] || bad "expected no output"
+grep -q "tools/call" "${TOP}/http.200busy" || bad "status tool not called"
+[ ! -s "${ST}/log" ] || bad "adb was called"; end
+
+begin "watchdog: a bad EDBG_STUCK_AFTER falls back" normal
+EDBG_STUCK_AFTER=0 run "${WORK}/repo/edbg-bridge-check.sh"; rc 0; has "using 200"; end
+
+begin "nobody listens on our port: explained, not restarted" other-port
+EDBG_PORT=1 restore; rc 1; has "other flags or another port"; not_called pkill; starts 0; end
+}
+
+frozen_tests() {
+begin "a daemon that listens but never answers is restarted" normal
+EDBG_PORT="${FROZEN_PORT}" restore; rc 0; has "listens but does not answer"; called pkill; starts 1
+has "MCP endpoint reachable"; end
+}
+
 command_tests() {
 begin "status: idle, loopback; changes nothing" normal
 touch "${ST}/forward"; restore status; rc 0
@@ -237,7 +265,17 @@ restore bogus; rc 2; restore status extra; rc 2; restore stop --now; rc 2
 
 slow_stop_tests() {
 begin "a daemon that will not stop is a failure" wont-stop
-restore restart; rc 1; has "still running (pid 42)"; starts 0; end
+restore restart; rc 1; has "still running (pid 42)"; not_called "pkill -KILL"; starts 0; end
+}
+
+kill_tests() {
+begin "restart --force kills a daemon that ignores SIGTERM" wont-stop
+restore restart --force; rc 0; called "pkill -KILL"; starts 1; has "unfreeze.sh"; end
+}
+
+wont_die_tests() {
+begin "a daemon that survives SIGKILL is a failure" wont-die
+restore restart --force; rc 1; has "still running (pid 42)"; starts 0; end
 }
 
 unit_tests() {
@@ -287,7 +325,7 @@ units --dry-run; rc 0; has "would write"; [ ! -e "${D}" ] || bad "files written"
 }
 
 # The groups share nothing but the mock servers, so they run side by side.
-GROUPS_ALL="device_tests selection_tests adb_tests hang_tests failure_tests lock_tests endpoint_tests command_tests slow_stop_tests unit_tests"
+GROUPS_ALL="device_tests selection_tests adb_tests hang_tests failure_tests lock_tests endpoint_tests command_tests slow_stop_tests kill_tests wont_die_tests stuck_tests frozen_tests unit_tests"
 pids=()
 for g in ${GROUPS_ALL}; do
   ( trap - EXIT; group "$g" ) >"${TOP}/$g.out" 2>&1 &

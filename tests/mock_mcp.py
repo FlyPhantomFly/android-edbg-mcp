@@ -3,15 +3,19 @@
 Prints its port, which is a free one unless PORT is given.
 
 TARGET is what edbg://runtime/status reports: idle (default), attached, or none
-to answer that resource with an error.
+to answer that resource with an error. Three more make the server misbehave:
+stuck (tool calls never answer), busy (they take two seconds) and frozen (the
+first three requests get no answer, like a hung server that is then restarted).
 """
 import http.server
 import json
 import sys
+import time
 
 STATUS, LOG = int(sys.argv[1]), sys.argv[2]
 TARGET = sys.argv[3] if len(sys.argv) > 3 else "idle"
 initialized = set()
+posts = []
 
 
 def status_text():
@@ -28,6 +32,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.note(request["method"])
+        posts.append(1)
+        if (TARGET == "frozen" and len(posts) <= 3) or (TARGET == "stuck" and request["method"] == "tools/call"):
+            time.sleep(10)
+            self.close_connection = True
+            return
+        if TARGET == "busy" and request["method"] == "tools/call":
+            time.sleep(2)
         body = b"{}"
         if request["method"] == "notifications/initialized":
             initialized.add(self.headers["Mcp-Session-Id"])

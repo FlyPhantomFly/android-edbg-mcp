@@ -40,9 +40,11 @@ shell)
     [ "$MODE" = pid-hang ] && hang
     if [ -e "$ST/pid" ]; then echo 42; else echo none; fi ;;
   *"rm -f /data/local/tmp/eDBG.new"*) rm -f "$ST/bin.new" ;;
-  *pkill*) [ "$MODE" = wont-stop ] || rm -f "$ST/pid" ;;
+  *"pkill -KILL"*) [ "$MODE" = wont-die ] || rm -f "$ST/pid" ;;
+  *pkill*) case "$MODE" in wont-stop|wont-die) ;; *) rm -f "$ST/pid" ;; esac ;;
   *cmdline*) printf 'eDBG\0--mcp\0--prefer\0uprobe\0' ;;
   *"/proc/net/tcp"*)
+    [ "$MODE" = other-port ] && exit 0
     addr=0100007F; [ "$MODE" = exposed ] && addr=00000000000000000000000000000000
     printf '  sl local rem st\n   0: %s:%04X 00000000:0000 0A\n' "$addr" "$EDBG_PORT" ;;
   *md5sum*)

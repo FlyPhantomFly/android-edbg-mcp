@@ -17,7 +17,8 @@
 #   2. start `eDBG --mcp --prefer uprobe` on the device if it is not running
 #   3. adb forward tcp:$PORT -> tcp:$PORT
 #   4. verify the endpoint with a JSON-RPC initialize (POST — a plain GET opens
-#      a long-lived SSE stream that never completes)
+#      a long-lived SSE stream that never completes); a daemon that listens but
+#      does not answer three times is restarted
 #
 # With no phone attached it exits 0 after a [skip] note, so a systemd oneshot
 # stays green when the device is unplugged. An adb that fails or hangs is an
@@ -202,6 +203,39 @@ find_daemon() {
     '') echo "[FAIL] cannot tell whether eDBG is running on ${SERIAL} (adb failed or timed out)" >&2; exit 1 ;;
   esac
 }
+# Local addresses, in hex, that listen on PORT on the phone. Ports are hex in /proc.
+listeners() {
+  adb_t shell "su -c 'cat /proc/net/tcp /proc/net/tcp6'" 2>/dev/null \
+    | awk -v p=":$(printf '%04X' "${PORT}")" '$4=="0A" && substr($2,length($2)-4)==p{print $2}' || true
+}
+wait_gone() {   # wait_gone SECONDS; leaves the last answer in pid
+  for _ in $(seq "$1"); do
+    pid="$(device_pid)"
+    if [ "${pid}" = none ]; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+# stop_daemon KILL: SIGTERM first, because eDBG then resumes the target app before
+# it exits. KILL=1 ends a daemon that ignores that; an app it held stays stopped.
+stop_daemon() {
+  echo "[..] stopping eDBG on ${SERIAL}"
+  adb_t shell "su -c 'pkill eDBG'" >/dev/null || true
+  if ! wait_gone 10; then
+    if [ "$1" -eq 1 ] && [ -n "${pid}" ]; then
+      echo "[..] eDBG ignores SIGTERM; killing it"
+      adb_t shell "su -c 'pkill -KILL eDBG'" >/dev/null || true
+      if wait_gone 5; then
+        echo "[warn] if an app is still frozen, resume it with unfreeze.sh (see usage.md)" >&2
+      fi
+    fi
+  fi
+  if [ "${pid}" != none ]; then
+    echo "[FAIL] eDBG is still running (pid ${pid:-unknown})" >&2
+    exit 1
+  fi
+  echo "[ok] eDBG stopped"
+}
 set_forward() {
   adb_t forward "tcp:${PORT}" "tcp:${PORT}" >/dev/null \
     || { echo "[FAIL] adb forward failed or timed out; is host port ${PORT} in use?" >&2; exit 1; }
@@ -213,9 +247,8 @@ if [ "${CMD}" = status ]; then
   echo "daemon:   ${pid:+running, pid }${pid:-not running}"
   if [ -n "${pid}" ]; then
     echo "command:  $(adb_t shell "su -c 'cat /proc/${pid}/cmdline'" 2>/dev/null | tr '\0\r' '  ' || true)"
-    # Loopback only, or reachable from the network? Ports are hex in /proc.
-    listen="$(adb_t shell "su -c 'cat /proc/net/tcp /proc/net/tcp6'" 2>/dev/null \
-      | awk -v p=":$(printf '%04X' "${PORT}")" '$4=="0A" && substr($2,length($2)-4)==p{print $2}' || true)"
+    # Loopback only, or reachable from the network?
+    listen="$(listeners)"
     case "${listen}" in
       '') echo "listens:  not on port ${PORT}" ;;
       0100007F:*) echo "listens:  phone loopback only" ;;
@@ -256,19 +289,7 @@ if [ "${CMD}" = restart ] || [ "${CMD}" = stop ]; then
         exit 1
       fi
     fi
-    echo "[..] stopping eDBG on ${SERIAL}"
-    # SIGTERM: eDBG resumes the target app before it exits.
-    adb_t shell "su -c 'pkill eDBG'" >/dev/null || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-      pid="$(device_pid)"
-      if [ "${pid}" = none ]; then break; fi
-      sleep 1
-    done
-    if [ "${pid}" != none ]; then
-      echo "[FAIL] eDBG is still running (pid ${pid:-unknown})" >&2
-      exit 1
-    fi
-    echo "[ok] eDBG stopped"
+    stop_daemon "${FORCE}"
   else
     echo "[ok] eDBG was not running"
   fi
@@ -329,10 +350,7 @@ fi
 
 # 2) device-side daemon -------------------------------------------------------
 started=0
-find_daemon
-if [ -n "${pid}" ]; then
-  echo "[ok] eDBG daemon already running on device (${SERIAL}, pid ${pid})"
-else
+start_daemon() {
   echo "[..] starting eDBG --mcp --prefer uprobe on device (root, detached)"
   # --prefer uprobe is explicit on purpose. v2.3.0's --mcp already forces
   # ALL_UPROBE (main.go), but a later build might not; without uprobe preference
@@ -354,6 +372,12 @@ else
     adb_t shell "su -c 'cat /data/local/tmp/edbg_mcp.log'" >&2 || true
     exit 1
   fi
+}
+find_daemon
+if [ -n "${pid}" ]; then
+  echo "[ok] eDBG daemon already running on device (${SERIAL}, pid ${pid})"
+else
+  start_daemon
 fi
 
 # 3) host-side adb forward ----------------------------------------------------
@@ -361,13 +385,27 @@ set_forward
 echo "[ok] adb forward tcp:${PORT} -> tcp:${PORT} (${SERIAL})"
 
 # 4) verify -------------------------------------------------------------------
-probe
 # A daemon that was just started may need a moment before it listens.
-for _ in 1 2 3 4 5 6 7 8; do
-  if [ "${HTTP_CODE}" = "200" ] || [ "${started}" -eq 0 ]; then break; fi
-  sleep 1
+probe_until() {   # probe_until TRIES
   probe
-done
+  for _ in $(seq 2 "$1"); do
+    if [ "${HTTP_CODE}" = 200 ]; then break; fi
+    sleep 1
+    probe
+  done
+}
+if [ "${started}" -eq 1 ]; then probe_until 9; else probe; fi
+# No answer although our port is open on the phone: eDBG may be frozen. Any other
+# HTTP code means something did answer, and a closed port means other flags.
+if [ "${HTTP_CODE}" = 000 ] && [ "${started}" -eq 0 ] && [ -n "$(listeners)" ]; then
+  probe_until 2
+  if [ "${HTTP_CODE}" = 000 ]; then
+    echo "[warn] eDBG (pid ${pid}) listens but does not answer; restarting it" >&2
+    stop_daemon 1
+    start_daemon
+    probe_until 9
+  fi
+fi
 if [ "${HTTP_CODE}" = "200" ]; then
   echo "[ok] MCP endpoint reachable at ${URL}"
   echo "     reconnect the client: /mcps to check, opencode reload (or restart) to retry"

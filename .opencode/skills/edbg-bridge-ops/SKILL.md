@@ -87,7 +87,9 @@ v2.3.0 MCP server never uses hardware breakpoints, so look for an interactive
 
 The command line must contain `--mcp --prefer uprobe`. A healthy endpoint
 answers HTTP 200 to an MCP `initialize` POST; `edbg-bridge-check.sh` does that
-probe, and runs `restore.sh` if it fails.
+probe, and runs `restore.sh` if it fails. It then calls the `status` tool, which
+waits behind a running `run` or `wait_stop`, so it can take 90 seconds. After 200
+seconds without an answer it restarts eDBG, which ends the session.
 
 Watchdog state:
 
@@ -98,8 +100,9 @@ journalctl --user -u edbg-mcp-watch.service -n 30 --no-pager
 ```
 
 Installed units are copies. `./install-units.sh` updates them and keeps the
-serial and port. A service stuck in `activating` means the installed copy
-predates `TimeoutStartSec`: stop it and update it.
+serial and port. `activating` is normal while a tool call is waiting; for more than
+7 minutes it means the installed copy predates `TimeoutStartSec`: stop it and update
+it.
 
 ## Guardrails
 

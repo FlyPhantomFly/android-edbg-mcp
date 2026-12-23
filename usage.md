@@ -270,6 +270,17 @@ systemctl --user status edbg-mcp-watch.service
 journalctl --user -u edbg-mcp-watch.service
 ```
 
+The watchdog restarts eDBG by itself in two cases where it still runs:
+
+- **Frozen:** it listens on the port but answers none of three probes.
+- **Stuck:** it answers, but the read-only `status` tool gets no turn for 200 seconds
+  (`EDBG_STUCK_AFTER`). Tools share one lock, and one `run`, `continue` or `wait_stop`
+  holds it for up to 90 seconds, so a normal wait is left alone. The watchdog unit
+  shows `activating` while it waits.
+
+A restart ends the debug session. An app held at a breakpoint is resumed, unless
+eDBG had to be killed; then use `unfreeze.sh` (see below).
+
 ## Environment variables
 
 | Variable | Default | Used by |
@@ -280,6 +291,7 @@ journalctl --user -u edbg-mcp-watch.service
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
 | `EDBG_LOCK_WAIT` | `120` | `restore.sh` — seconds to wait for another run to finish |
+| `EDBG_STUCK_AFTER` | `200` | `edbg-bridge-check.sh` — seconds the tools may be blocked before eDBG is restarted; keep it well above 90 |
 | `ANDROID_SERIAL` | unset | `restore.sh` and adb itself — required when several devices are attached |
 
 Shell exports do not reach the systemd user manager. `install-units.sh` stores
@@ -299,7 +311,7 @@ Shell exports do not reach the systemd user manager. `install-units.sh` stores
 | `several adb devices attached` | `ANDROID_SERIAL=<serial> ./restore.sh`; for the units, `ANDROID_SERIAL=<serial> ./install-units.sh` |
 | `no root on <serial>` | grant `su` to the adb shell in the root manager; if it is granted, adb is hanging, so try `adb reconnect` |
 | `could not read /data/local/tmp/eDBG` | adb dropped or timed out mid-run: check `adb devices`, then re-run |
-| watchdog unit stuck in `activating` | an old unit without `TimeoutStartSec`: stop it, then run `./install-units.sh` |
+| watchdog unit in `activating` for more than 7 minutes | an old unit without `TimeoutStartSec`: stop it, then run `./install-units.sh` |
 | the whole phone froze after `run`; `adb shell` and `su` hang | a breakpoint in a shared system library stopped every process that uses it: reboot it with `adb reboot`, or by holding the power key if adb is dead too. See [Talking to the debugger](#talking-to-the-debugger) |
 | `run` never reports a hit, though it did earlier | a build without patch 0005, after `cancel_run` or `quit` at a stop: `./restore.sh restart`, or deploy the bundled build |
 | the connection drops during `cancel_run`, `quit` or the next `run` | the 1.2.0 build exited (log ends with `Quiting eDBG...`): deploy the bundled build |
@@ -308,7 +320,8 @@ Shell exports do not reach the systemd user manager. `install-units.sh` stores
 | port already in use, or `restore.sh` says the endpoint is unreachable while a daemon exists | a stale daemon on the wrong port or started without `--mcp`: `./restore.sh restart --force` |
 | probes fail to load: `invalid func unknown#195896080` | the official v2.3.0 release build has a stale `ebpf_module.o`/`min_core_btf` pair. Deploy the rebuilt binary from `bin/`: `EDBG_FORCE_PUSH=1 ./restore.sh restart` |
 | device binary is outdated | `EDBG_BIN=/path/to/new EDBG_FORCE_PUSH=1 ./restore.sh restart` |
-| watchdog ran but the endpoint is still down | the daemon may be wedged: `./restore.sh restart --force` |
+| the debug session ended by itself | the watchdog restarted a frozen or stuck eDBG: check `journalctl --user -u edbg-mcp-watch.service` |
+| watchdog ran but the endpoint is still down | read its journal; then `./restore.sh restart --force` |
 | `adb shell` freezes at exit | see below |
 
 ### The SIGSTOP bug

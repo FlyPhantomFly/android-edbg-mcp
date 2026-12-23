@@ -5,7 +5,7 @@ Description=eDBG MCP bridge restore (device daemon + adb forward)
 Type=oneshot
 # oneshot units have no start timeout by default; one hung adb call would
 # otherwise block every later run.
-TimeoutStartSec=180
+TimeoutStartSec=240
 # adb may start its server from here. By default systemd would kill that server
 # when this unit finishes, and every adb forward on the host with it.
 KillMode=process

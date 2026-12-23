@@ -53,7 +53,7 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
 | Path | What it is |
 |---|---|
 | `restore.sh` | Bring-up and repair: push the binary when the device lost it, start the daemon, set the forward, check the endpoint. Also `status`, `restart` and `stop` |
-| `edbg-bridge-check.sh` | Watchdog probe used by the systemd timer; exits 0 while the endpoint returns HTTP 200 |
+| `edbg-bridge-check.sh` | Watchdog probe used by the systemd timer; silent while eDBG answers, repairs it when it is down, frozen or stuck |
 | `install-units.sh` | Installs or updates the systemd user units for this checkout |
 | `build.sh`, `patches/` | Reproducible build of eDBG from upstream source with this repo's patches |
 | `unfreeze.sh` | Device-side recovery: SIGCONT every process stuck in T state after eDBG stopped it |
