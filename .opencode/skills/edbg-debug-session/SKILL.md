@@ -69,6 +69,7 @@ to return to standby with the target and breakpoints kept.
 |---|---|
 | No hit, though an earlier run did hit | a build without this repo's patch 0005: `cancel_run` or `quit` at a stop breaks later hits until `./restore.sh restart` |
 | No hit | wrong offset or library build, code path not reached, or a thread filter is set (`thread` `list`) |
+| Connection drops around `cancel_run` or `quit` | the 1.2.0 build can exit when several threads hit at once: deploy the bundled build (see edbg-bridge-ops) |
 | `run`/`continue` fails to arm probes | an instruction uprobes cannot patch: move the breakpoint to a nearby instruction. Also more than 20 enabled, or about two dozen created since `attach`: deleted ones still count, so `quit` and start again |
 | Status `exited` | the app crashed or detected the debugger; read logcat, then `cancel_run` |
 | `attach` refused | the target is stopped: `continue` or `quit` first |

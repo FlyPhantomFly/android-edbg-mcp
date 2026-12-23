@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
+
+### Fixed
+
+- eDBG no longer exits after `cancel_run` or `quit` when several threads hit a
+  breakpoint at the same time. The 1.2.0 build does.
+
+### Changed
+
+- The phone binary is built with Go 1.27.5 instead of 1.24.4, which had known
+  vulnerabilities, and is now `bin/eDBG_v2.3.0-local2`. Update `EDBG_BIN` if you set
+  it to the old path.
+- `build.sh` downloads the Go version it needs, so any Go from 1.21 on works.
+
 ## 1.2.0 - 2026-12-22
 
 ### Security

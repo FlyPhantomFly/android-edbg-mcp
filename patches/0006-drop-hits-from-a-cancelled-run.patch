@@ -1,0 +1,278 @@
+Drop hits left over from a cancelled run. Several threads can hit before the
+target stops; handling the queued hits after cancel_run or quit stopped probes
+that were already gone, which eDBG treats as fatal, so the daemon exited.
+
+diff --git a/cli/mcp_support.go b/cli/mcp_support.go
+index 4651154..45bafeb 100644
+--- a/cli/mcp_support.go
++++ b/cli/mcp_support.go
+@@ -32,6 +32,8 @@ type MCPState struct {
+ 	suppressOutput bool
+ 	runIssued      bool
+ 	stopped        bool
++	epoch          uint64 // changes when a run is cancelled or the session ends
++	eventEpoch     uint64 // epoch of the hit being handled
+ 	stopSeq        uint64
+ 	lastStop       *StopInfo
+ 	notifyCh       chan struct{}
+@@ -131,6 +133,57 @@ func (this *Client) ReleaseStop() {
+ 	this.NotifyContinue <- true
+ }
+ 
++func (this *Client) CurrentEpoch() uint64 {
++	this.MCP.mu.Lock()
++	defer this.MCP.mu.Unlock()
++	return this.MCP.epoch
++}
++
++// BeginEvent notes which run the hit being handled belongs to.
++func (this *Client) BeginEvent(epoch uint64) {
++	this.MCP.mu.Lock()
++	defer this.MCP.mu.Unlock()
++	this.MCP.eventEpoch = epoch
++}
++
++// EventStale reports whether the hit being handled belongs to a run that ended.
++func (this *Client) EventStale() bool {
++	this.MCP.mu.Lock()
++	defer this.MCP.mu.Unlock()
++	return this.MCP.eventEpoch != this.MCP.epoch
++}
++
++// EndRun removes the probes and resumes the target. Several threads can hit before
++// the target stops, so hits may still be queued; the new epoch marks them stale.
++func (this *Client) EndRun() error {
++	this.MCP.mu.Lock()
++	wasStopped := this.MCP.stopped
++	this.MCP.epoch++
++	this.MCP.stopped = false
++	this.MCP.runIssued = false
++	this.MCP.mu.Unlock()
++
++	var err error
++	this.probeMu.Lock()
++	if this.BrkManager != nil && this.BrkManager.Running {
++		err = this.BrkManager.Stop()
++	}
++	this.probeMu.Unlock()
++
++	// Hits that arrived while the probes were being removed are stale too.
++	this.MCP.mu.Lock()
++	this.MCP.epoch++
++	this.MCP.mu.Unlock()
++
++	if this.Process != nil {
++		_ = this.Process.Continue()
++	}
++	if wasStopped {
++		this.ReleaseStop()
++	}
++	return err
++}
++
+ func (this *Client) ResetMCPState() {
+ 	this.MCP.mu.Lock()
+ 	defer this.MCP.mu.Unlock()
+@@ -189,12 +242,17 @@ func (this *Client) WaitForStopAfterContext(ctx context.Context, seq uint64, tim
+ 	}
+ }
+ 
+-func (this *Client) RecordBreakpointHit() *StopInfo {
+-	info := this.buildStopInfo()
+-
++// RecordBreakpointHit returns nil if the run ended before the hit was handled.
++func (this *Client) RecordBreakpointHit(context *controller.ProcessContext) *StopInfo {
+ 	this.MCP.mu.Lock()
+ 	defer this.MCP.mu.Unlock()
+ 
++	if this.MCP.eventEpoch != this.MCP.epoch || this.Process == nil {
++		return nil
++	}
++	this.Process.Context = context
++	info := this.buildStopInfo()
++
+ 	this.MCP.stopSeq++
+ 	info.Sequence = this.MCP.stopSeq
+ 	this.MCP.lastStop = info
+diff --git a/cli/repl.go b/cli/repl.go
+index 4158e47..470c647 100644
+--- a/cli/repl.go
++++ b/cli/repl.go
+@@ -1,6 +1,7 @@
+ package cli
+ 
+ import (
++	"sync"
+ 	"eDBG/config"
+ 	"eDBG/controller"
+ 	"eDBG/module"
+@@ -47,6 +48,7 @@ type Client struct {
+ 	PreviousCMD    string
+ 	Working        bool
+ 	promptInstance *prompt.Prompt
++	probeMu        sync.Mutex
+ }
+ 
+ func CreateClient(process *controller.Process, library *controller.LibraryInfo, brkManager *module.BreakPointManager, config *UserConfig) *Client {
+@@ -140,7 +142,15 @@ func (this *Client) PrintDisplay() {
+ }
+ 
+ func (this *Client) StopProbes() {
++	this.probeMu.Lock()
++	if this.EventStale() || (this.IsMCPMode() && !this.BrkManager.Running) {
++		// The run was cancelled and its probes are already gone.
++		this.probeMu.Unlock()
++		this.Done <- true
++		return
++	}
+ 	err := this.BrkManager.Stop()
++	this.probeMu.Unlock()
+ 	if err != nil {
+ 		fmt.Println("WARN: Failed to terminate. A Breakpoint maybe triggered due to a race condition.", err)
+ 		this.CleanUp()
+@@ -887,7 +897,9 @@ func (this *Client) HandleVBreak(args []string) {
+ }
+ 
+ func (this *Client) HandleContinue() bool {
++	this.probeMu.Lock()
+ 	err := this.BrkManager.SetupProbe()
++	this.probeMu.Unlock()
+ 	if err != nil {
+ 		fmt.Printf("Failed to Continue: %v\n", err)
+ 		this.BrkManager.ClearTempBreak()
+diff --git a/event/listener.go b/event/listener.go
+index 1334a7b..b7f2a02 100644
+--- a/event/listener.go
++++ b/event/listener.go
+@@ -20,17 +20,23 @@ type EventListener struct {
+ 	process       *controller.Process
+ 	ByteOrder     binary.ByteOrder
+ 	Incomingdata  chan []byte
+-	EventData     chan []byte
++	EventData     chan hit
+ 	Record        chan perf.Record
+ 	WaitingEvents int
+ }
+ 
++// hit is one breakpoint event and the run it belongs to.
++type hit struct {
++	data  []byte
++	epoch uint64
++}
++
+ func CreateEventListener(process *controller.Process) *EventListener {
+ 	return &EventListener{
+ 		process:      process,
+ 		ByteOrder:    getHostByteOrder(),
+ 		Incomingdata: make(chan []byte, 512),
+-		EventData:    make(chan []byte, 512),
++		EventData:    make(chan hit, 512),
+ 		Record:       make(chan perf.Record, 1),
+ 	}
+ }
+@@ -55,7 +61,7 @@ func getHostByteOrder() binary.ByteOrder {
+ }
+ 
+ func (this *EventListener) Workdata(data []byte) {
+-	if this.client == nil || this.client.Process == nil {
++	if this.client == nil {
+ 		return
+ 	}
+ 	<-this.client.Done
+@@ -73,8 +79,11 @@ func (this *EventListener) Workdata(data []byte) {
+ 	} else {
+ 		context.Pstate = 0xFFFFFFFF
+ 	}
+-	this.client.Process.Context = context
+-	this.client.RecordBreakpointHit()
++	if this.client.RecordBreakpointHit(context) == nil {
++		this.client.ReleaseStop()
++		syscall.Kill(int(this.pid), syscall.SIGCONT)
++		return
++	}
+ 	this.client.Incoming <- true
+ }
+ 
+@@ -109,7 +118,7 @@ func (this *EventListener) Run() {
+ func (this *EventListener) OnEvent(cpu int, data []byte, perfmap *manager.PerfMap, manager *manager.Manager) {
+ 	this.WaitingEvents += 1 // 还是有触发竞争的可能，但是每次加锁效率有点低，感觉高并发场景需求没那么高
+ 	// fmt.Println("OnEvent: ", this.ByteOrder.Uint32(data[4:8]))
+-	this.EventData <- data
++	this.EventData <- hit{data, this.client.CurrentEpoch()}
+ }
+ func (this *EventListener) PassEvent(IsHardware bool) {
+ 	// fmt.Println("PASSED EVENT")
+@@ -119,18 +128,20 @@ func (this *EventListener) PassEvent(IsHardware bool) {
+ 	this.client.Working = false
+ 	this.client.NotifyContinue <- true
+ }
+-func (this *EventListener) WorkEvent(data []byte) {
++func (this *EventListener) WorkEvent(event hit) {
++	data := event.data
+ 	if this.client == nil {
+ 		return
+ 	}
+-	if this.client.Process == nil {
+-		// The session ended while this hit was queued: resume the process and
+-		// do not leave the event loop waiting for a continue.
++	this.client.BeginEvent(event.epoch)
++	process := this.client.Process
++	if process == nil || this.client.EventStale() {
++		// The run ended while this hit was queued: resume the process and do not
++		// leave the event loop waiting for a continue.
++		this.PassEvent(this.ByteOrder.Uint64(data[12+8*32:12+8*33]) == 0xFFFFFFFF)
+ 		syscall.Kill(int(this.ByteOrder.Uint32(data[4:8])), syscall.SIGCONT)
+-		this.client.NotifyContinue <- true
+ 		return
+ 	}
+-	process := this.client.Process
+ 	// fmt.Println("Event: ", this.ByteOrder.Uint32(data[4:8]))
+ 	for {
+ 		if !this.client.Working {
+diff --git a/mcp/server.go b/mcp/server.go
+index 3f66afa..6d6b734 100644
+--- a/mcp/server.go
++++ b/mcp/server.go
+@@ -884,18 +884,8 @@ func (this *Server) handleCancelRun() (map[string]interface{}, error) {
+ 		}, nil, nil), nil
+ 	}
+ 
+-	if this.client.BrkManager != nil && this.client.BrkManager.Running {
+-		if err := this.client.BrkManager.Stop(); err != nil {
+-			return this.wrapToolError("cancel_run", "runtime_error", err.Error(), nil, nil), err
+-		}
+-	}
+-	wasStopped := this.client.IsStopped()
+-	if this.client.Process != nil {
+-		_ = this.client.Process.Continue()
+-	}
+-	this.client.MarkStandby()
+-	if wasStopped {
+-		this.client.ReleaseStop()
++	if err := this.client.EndRun(); err != nil {
++		return this.wrapToolError("cancel_run", "runtime_error", err.Error(), nil, nil), err
+ 	}
+ 
+ 	return this.successToolResult("cancel_run", "Current run cancelled. The session returned to standby.", map[string]interface{}{
+@@ -1961,19 +1951,10 @@ func (this *Server) ensureTarget(packageName string, libName string) error {
+ }
+ 
+ func (this *Server) resetTarget() error {
+-	if this.client.BrkManager != nil && this.client.BrkManager.Running {
+-		if err := this.client.BrkManager.Stop(); err != nil {
+-			return err
+-		}
+-	}
+-	wasStopped := this.client.IsStopped()
+-	if this.client.Process != nil {
+-		_ = this.client.Process.Continue()
++	if err := this.client.EndRun(); err != nil {
++		return err
+ 	}
+ 	this.client.ClearTarget()
+-	if wasStopped {
+-		this.client.ReleaseStop()
+-	}
+ 	return nil
+ }
+ 

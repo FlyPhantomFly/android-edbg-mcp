@@ -142,6 +142,10 @@ In builds without this repo's patch 0005, `cancel_run` or `quit` while the app i
 stopped at a breakpoint leaves eDBG unable to report any later hit, even after a new
 `attach`. Run `./restore.sh restart` to recover.
 
+The 1.2.0 build (`eDBG_v2.3.0-local1`) can exit after `cancel_run` or `quit` when
+several threads hit a breakpoint at once; the log then ends with `Quiting eDBG...`.
+Deploy the bundled build with `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
+
 Breakpoint numbers are not reused after `delete_breakpoint`, and only about two
 dozen are usable. If new breakpoints stop loading in a long session, `quit` and
 attach again.
@@ -271,7 +275,7 @@ journalctl --user -u edbg-mcp-watch.service
 | Variable | Default | Used by |
 |---|---|---|
 | `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh` |
-| `EDBG_BIN` | `bin/eDBG_v2.3.0-local1` | `restore.sh` — local build to deploy |
+| `EDBG_BIN` | `bin/eDBG_v2.3.0-local2` | `restore.sh` — local build to deploy |
 | `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary; use with `restart` so that it takes effect |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
@@ -298,6 +302,7 @@ Shell exports do not reach the systemd user manager. `install-units.sh` stores
 | watchdog unit stuck in `activating` | an old unit without `TimeoutStartSec`: stop it, then run `./install-units.sh` |
 | the whole phone froze after `run`; `adb shell` and `su` hang | a breakpoint in a shared system library stopped every process that uses it: reboot it with `adb reboot`, or by holding the power key if adb is dead too. See [Talking to the debugger](#talking-to-the-debugger) |
 | `run` never reports a hit, though it did earlier | a build without patch 0005, after `cancel_run` or `quit` at a stop: `./restore.sh restart`, or deploy the bundled build |
+| the connection drops during `cancel_run`, `quit` or the next `run` | the 1.2.0 build exited (log ends with `Quiting eDBG...`): deploy the bundled build |
 | `status` or `cancel_run` hangs | another call is waiting for a breakpoint; it returns within 90 s |
 | daemon won't start | read the device log shown by the script; usually a kernel without eBPF/uprobes, or SELinux state changed after an update |
 | port already in use, or `restore.sh` says the endpoint is unreachable while a daemon exists | a stale daemon on the wrong port or started without `--mcp`: `./restore.sh restart --force` |
@@ -340,7 +345,7 @@ do not run it during a live debug session.
 ## Security
 
 The MCP server has no authentication, and whoever reaches it drives the debugger
-as root. The bundled `eDBG_v2.3.0-local1` listens on the phone's loopback only, so
+as root. The bundled `eDBG_v2.3.0-local2` listens on the phone's loopback only, so
 the network cannot reach it. Any app on the phone with network permission still
 can, so stop the daemon when you do not need it.
 

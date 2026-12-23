@@ -8,9 +8,11 @@
 # It is copied, never modified. Paths and timestamps are kept out of the result,
 # so the same source and toolchain give the same file: compare with SHA256SUMS.
 # KEEP_MODULE=<file> also saves the compiled eBPF module for inspection.
-# Built with Go 1.24.4 and NDK 27.2.12479018 (its clang also builds the eBPF part).
+# Built with the Go version in GO_VERSION, which any Go from 1.21 on downloads and
+# verifies by itself, and NDK 27.2.12479018 (its clang also builds the eBPF part).
 set -euo pipefail
 
+GO_VERSION=go1.27.5
 REV=00063c967dec79748c8fe9397290b9c481b06963   # upstream tag v2.3.0
 SUBMODULES="ebpf:61cbc4a37e8264c3788494a74dcec992c636b918
 ebpfmanager:f0f47969312f26ab62d9ef25a01ed0aafc128e67
@@ -19,7 +21,7 @@ BTF1=rock5b-5.10-f9d1b1529-arm64.btf MIN1=rock5b-5.10-arm64_min.btf
 BTF2=a12-5.10-arm64.btf MIN2=a12-5.10-arm64_min.btf
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT="$(realpath -m "${1:-${REPO_DIR}/bin/eDBG_v2.3.0-local1}")"
+OUT="$(realpath -m "${1:-${REPO_DIR}/bin/eDBG_v2.3.0-local2}")"
 : "${EDBG_SRC:?set EDBG_SRC to an eDBG checkout}"
 : "${ANDROID_NDK:?set ANDROID_NDK to an NDK directory}"
 CC="$(echo "${ANDROID_NDK}"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android29-clang)"
@@ -62,10 +64,10 @@ assets/bpftool gen min_core_btf "assets/${BTF1}" "assets/${MIN1}" assets/ebpf_mo
 assets/bpftool gen min_core_btf "assets/${BTF2}" "assets/${MIN2}" assets/ebpf_module.o
 
 echo "[..] eDBG"
-[ "$(go env GOVERSION)" = go1.24.4 ] || echo "[warn] $(go env GOVERSION), not go1.24.4: the result will not match SHA256SUMS" >&2
 # Settings inherited from the caller would change the result.
 unset CGO_CFLAGS CGO_CPPFLAGS CGO_CXXFLAGS CGO_LDFLAGS GOARM64 GOEXPERIMENT GODEBUG
-export GOFLAGS=-mod=mod GOTOOLCHAIN=local
+export GOFLAGS=-mod=mod GOTOOLCHAIN="${GO_VERSION}"
+[ "$(go env GOVERSION)" = "${GO_VERSION}" ] || { echo "[FAIL] could not get ${GO_VERSION}" >&2; exit 1; }
 go run github.com/shuLhan/go-bindata/cmd/go-bindata -pkg assets -modtime 1 -mode 420 \
   -o assets/ebpf_probe.go config/config_syscall_*.json assets/ebpf_module.o \
   "assets/${MIN1}" "assets/${MIN2}" preload_libs/*.so

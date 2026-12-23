@@ -35,12 +35,13 @@ the stopped-only tools during a review.
 - After changing the phone binary, test on one daemon without restarting it: run to a
   hit, `quit` while stopped, attach and run again. A single session misses bugs in
   the state that is left behind.
+  Repeat it with an app that hits the breakpoint from several threads at once.
 - The known local bugs are BTF pairing (release build) and the kernel-wide
   perf kprobe that SIGSTOPs unrelated processes when a hardware/perf
   breakpoint is used. v2.3.0's MCP mode never creates one; interactive eDBG can.
 - The upstream clone used for source checks is `~/github/eDBG`; the server is
   `mcp/server.go`.
-- `bin/eDBG_v2.3.0-local1` is the tag plus `patches/`, built by `build.sh`. A
+- `bin/eDBG_v2.3.0-local2` is the tag plus `patches/`, built by `build.sh`. A
   rebuild with the same toolchain must match `SHA256SUMS`.
 
 ## Static checks
@@ -53,7 +54,7 @@ systemd-analyze --user verify systemd/*.service systemd/*.timer
 git ls-files -s
 file bin/*
 sha256sum -c SHA256SUMS
-go version -m bin/eDBG_v2.3.0-local1
+go version -m bin/eDBG_v2.3.0-local2
 ```
 
 `bin/edbg-mcp-install_linux_arm64` must be mode `100755`; a `644` file makes
@@ -99,7 +100,7 @@ With several devices attached, `export ANDROID_SERIAL=<serial>` first.
 adb devices
 adb shell "su -c 'pidof eDBG'"
 adb shell "su -c 'md5sum /data/local/tmp/eDBG'"
-md5sum bin/eDBG_v2.3.0-local1
+md5sum bin/eDBG_v2.3.0-local2
 ./install-units.sh --dry-run
 ./restore.sh status
 adb shell "su -c 'tr \"\\0\" \" \" < /proc/<pid>/cmdline; echo'"
