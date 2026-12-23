@@ -21,6 +21,7 @@ start_mock() {   # start_mock STATUS [TARGET] -> sets PORT
 }
 TOP="${WORK}"
 start_mock 200; OK_PORT="${PORT}"
+start_mock 200 idle; WATCH_PORT="${PORT}"   # only for the test that reads its log
 start_mock 404; BAD_PORT="${PORT}"
 start_mock 200 attached; BUSY_PORT="${PORT}"
 start_mock 200 none; MUTE_PORT="${PORT}"
@@ -53,6 +54,10 @@ has() { case "${OUT}" in *"$1"*) ;; *) bad "output lacks: $1" ;; esac; }
 called() { grep -q -- "$1" "${ST}/log" || bad "adb was not called with: $1"; }
 not_called() { ! grep -q -- "$1" "${ST}/log" || bad "adb was called with: $1"; }
 starts() { [ "$(wc -l <"${ST}/starts")" -eq "$1" ] || bad "$(wc -l <"${ST}/starts") daemon starts, expected $1"; }
+closed_session() {   # closed_session LOG: the first session opened there was also deleted
+  local sid; sid="$(awk '$1=="SESSION"{print $2; exit}' "$1")"
+  [ -n "${sid}" ] && grep -qx "DELETE ${sid}" "$1"
+}
 end() {
   if [ "${BAD}" -eq 0 ]; then echo "ok   ${NAME}"; else
     echo "FAIL ${NAME}"; printf '%s\n' "${OUT}" | sed 's/^/    | /'; failed=$((failed + 1)); fi
@@ -183,9 +188,9 @@ begin "endpoint answers 404: failure" normal
 EDBG_PORT="${BAD_PORT}" restore; rc 1; has "HTTP 404"; end
 
 begin "watchdog: silent on 200, closes its session" normal
-: >"${TOP}/http.200"; run "${WORK}/repo/edbg-bridge-check.sh"; rc 0
+EDBG_PORT="${WATCH_PORT}" run "${WORK}/repo/edbg-bridge-check.sh"; rc 0
 [ -z "${OUT}" ] || bad "expected no output"
-grep -q "DELETE abc" "${TOP}/http.200" || bad "probe session not deleted"
+closed_session "${TOP}/http.200idle" || bad "probe session not deleted"
 [ -s "${ST}/log" ] && bad "adb was called"
 end
 
@@ -198,7 +203,7 @@ stuck_tests() {
 begin "watchdog: blocked tools restart eDBG" normal
 EDBG_STUCK_AFTER=1 EDBG_PORT="${STUCK_PORT}" run "${WORK}/repo/edbg-bridge-check.sh"; rc 0
 has "blocked for 1s"; called pkill; starts 1
-grep -q "DELETE abc" "${TOP}/http.200stuck" || bad "probe session not deleted"; end
+closed_session "${TOP}/http.200stuck" || bad "probe session not deleted"; end
 
 begin "watchdog: a tool that is only busy is left alone" normal
 EDBG_PORT="${SLOW_PORT}" run "${WORK}/repo/edbg-bridge-check.sh"; rc 0

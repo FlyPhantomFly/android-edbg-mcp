@@ -11,6 +11,7 @@ import http.server
 import json
 import sys
 import time
+import uuid
 
 STATUS, LOG = int(sys.argv[1]), sys.argv[2]
 TARGET = sys.argv[3] if len(sys.argv) > 3 else "idle"
@@ -40,6 +41,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if TARGET == "busy" and request["method"] == "tools/call":
             time.sleep(2)
         body = b"{}"
+        # Each client gets its own session, so one cannot end another's.
+        session = uuid.uuid4().hex if request["method"] == "initialize" else None
         if request["method"] == "notifications/initialized":
             initialized.add(self.headers["Mcp-Session-Id"])
         elif request["method"] != "initialize" and self.headers["Mcp-Session-Id"] not in initialized:
@@ -49,7 +52,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if request["method"] == "resources/read" and TARGET != "none":
             body = json.dumps({"result": {"contents": [{"text": "eDBG MCP status\n" + status_text()}]}}).encode()
         self.send_response(STATUS)
-        self.send_header("Mcp-Session-Id", "abc")
+        if session:
+            self.note("SESSION " + session)
+            self.send_header("Mcp-Session-Id", session)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
