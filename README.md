@@ -25,9 +25,12 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
 
 ## Quick start
 
-1. Connect the phone over adb. It needs root plus a kernel with eBPF and
-   uprobes; eDBG's README covers the kernel side. If another device or an
-   emulator is attached, `export ANDROID_SERIAL=<serial>` first.
+New to this? [Getting started](docs/getting-started.md) goes through the same steps
+in more detail.
+
+1. Connect the phone over adb. It must be arm64 and rooted, with kernel 5.10 or
+   newer and eBPF and uprobes enabled. If another device or an emulator is
+   attached, `export ANDROID_SERIAL=<serial>` first.
 2. Run `./restore.sh`. It should print `[ok] MCP endpoint reachable`.
 3. Add the server to your client. For OpenCode V2, the CLI is the least
    error-prone way:
@@ -45,8 +48,15 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
    Other clients and hand-written config are in
    [client configuration](usage.md#client-configuration).
 
-[usage.md](usage.md) has the debugger tools, the environment variables, and
-[troubleshooting](usage.md#troubleshooting).
+## Documentation
+
+| Read this | For |
+|---|---|
+| [Getting started](docs/getting-started.md) | Setting up the phone, the bridge and your client, step by step |
+| [Your first debugging session](docs/debugging-guide.md) | Finding a function, stopping there and looking around |
+| [How it works](docs/how-it-works.md) | The parts, what happens at a breakpoint, and a glossary |
+| [Usage](usage.md) | Reference: commands, all debugger tools, settings, [troubleshooting](usage.md#troubleshooting) |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 
 ## What's in the repo
 
@@ -59,17 +69,19 @@ restart drops it. In practice, `ECONNREFUSED` almost always means one command:
 | `unfreeze.sh` | Device-side recovery: SIGCONT every process stuck in T state after eDBG stopped it |
 | `bin/eDBG_v2.3.0-local2` | Device binary (aarch64), built by `build.sh` from the v2.3.0 commit (`00063c9`): listens on loopback only, with a corrected embedded BTF pairing and fuller eBPF verifier logging. Checksum in `SHA256SUMS` |
 | `bin/edbg-mcp-install_linux_arm64` | Upstream host installer (Linux aarch64, byte-identical to the v2.3.0 release asset). On x86-64 use the matching build unless aarch64 binfmt emulation is configured. For OpenCode V2 use `opencode mcp add`; the installer's OpenCode template writes the older flat `mcp.<name>` shape |
+| `docs/` | The guides listed above |
 | `docs/README_mcp_en.md` | Upstream MCP documentation, kept for reference; local notes at the top flag version differences |
 | `.opencode/skills/` | Agent skills: bridge operations, debug sessions, repo review. `.claude/skills/` symlinks to the same files, so OpenCode and Claude Code share one copy |
 | `tests/run.sh` | Script tests against a stub adb and a mock endpoint; no phone needed. CI runs them with ShellCheck |
 | `systemd/edbg-mcp-restore.service` | Optional: run `restore.sh` at login |
-| `systemd/edbg-mcp-watch.{service,timer}` | Optional: probe every two minutes and repair a dropped forward |
+| `systemd/edbg-mcp-watch.{service,timer}` | Optional: probe every two minutes, repair a dropped forward, and restart a frozen or stuck eDBG |
 
 ## Keeping it up
 
 `./restore.sh status` shows each link of the chain without changing anything;
-`restart` and `stop` control the daemon. To have a dropped forward repaired
-within two minutes, install the optional systemd user units:
+`restart` and `stop` control the daemon. The optional systemd user units
+check the bridge every two minutes, repair a dropped forward, and restart an eDBG
+that is frozen or stuck:
 
 ```bash
 ./install-units.sh        # add ANDROID_SERIAL=<serial> in front to pin a phone
@@ -88,7 +100,7 @@ has one keeps it until you run `EDBG_FORCE_PUSH=1 ./restore.sh restart`. See
 
 ## Upstream
 
-eDBG is by ShinoLeah and MIT-licensed; see `LICENSE`. The doc under `docs/` is
+eDBG is by ShinoLeah and MIT-licensed; see `LICENSE`. `docs/README_mcp_en.md` is
 upstream's. The device binary in `bin/` is rebuilt from tag `v2.3.0` because
 upstream's release binary pairs its embedded `ebpf_module.o` with a stale
 `min_core_btf`; probes fail on kernels without `CONFIG_DEBUG_INFO_BTF`
@@ -97,4 +109,4 @@ rebuild also listens on loopback only and prints the full eBPF verifier log when
 a probe fails to load, refuses breakpoints in shared system libraries, and keeps
 working after `cancel_run` or `quit` at a stop; the changes are in
 `patches/`. This repo adds the restore and watchdog scripts, the
-systemd units, the rebuilt binary, the local docs, and the agent skills.
+systemd units, the rebuilt binary, the guides, and the agent skills.
