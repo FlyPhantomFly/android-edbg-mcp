@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 - 2026-12-22
 
 To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
 
