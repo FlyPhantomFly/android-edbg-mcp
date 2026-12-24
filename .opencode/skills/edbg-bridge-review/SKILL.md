@@ -41,7 +41,7 @@ the stopped-only tools during a review.
   breakpoint is used. v2.3.0's MCP mode never creates one; interactive eDBG can.
 - The upstream clone used for source checks is `~/github/eDBG`; the server is
   `mcp/server.go`.
-- `bin/eDBG_v2.3.0-local4` is the tag plus `patches/`, built by `build.sh`. A
+- `bin/eDBG_v2.3.0-local5` is the tag plus `patches/`, built by `build.sh`. A
   rebuild with the same toolchain must match `SHA256SUMS`.
 
 ## Static checks
@@ -54,7 +54,7 @@ systemd-analyze --user verify systemd/*.service systemd/*.timer
 git ls-files -s
 file bin/*
 sha256sum -c SHA256SUMS
-go version -m bin/eDBG_v2.3.0-local4
+go version -m bin/eDBG_v2.3.0-local5
 ```
 
 `bin/edbg-mcp-install_linux_arm64` must be mode `100755`; a `644` file makes
@@ -103,7 +103,7 @@ With several devices attached, `export ANDROID_SERIAL=<serial>` first.
 adb devices
 adb shell "su -c 'pidof eDBG'"
 adb shell "su -c 'md5sum /data/local/tmp/eDBG'"
-md5sum bin/eDBG_v2.3.0-local4
+md5sum bin/eDBG_v2.3.0-local5
 ./install-units.sh --dry-run
 ./restore.sh status
 adb shell "su -c 'tr \"\\0\" \" \" < /proc/<pid>/cmdline; echo'"
@@ -173,6 +173,9 @@ opencode api GET "/api/skill?location%5Bdirectory%5D=$PWD"
 - `break` mishandles absolute addresses (`ParseUserAddress`). Upstream's memory tools
   also mishandle library offsets; patch 0009 fixes that. Recheck when the bundled build
   changes, with a library whose virtual and file offsets differ.
+- Check the operands in `list` as well as the address fields, against `llvm-objdump` and
+  with a library inside the APK. Patches 0011 and 0012 fix wrong branch offsets and
+  garbled `TBZ`/`TBNZ` text. Names of imported functions are still missing.
 - The GitHub release notes repeat security and usage advice; check them too
   (`gh release view`).
 - Skills live in `.opencode/skills/`; each needs a matching symlink in

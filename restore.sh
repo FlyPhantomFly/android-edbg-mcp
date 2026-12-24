@@ -29,7 +29,7 @@
 #
 # Environment:
 #   EDBG_PORT        MCP port on both sides (default 19810)
-#   EDBG_BIN         local binary to deploy (default bin/eDBG_v2.3.0-local4)
+#   EDBG_BIN         local binary to deploy (default bin/eDBG_v2.3.0-local5)
 #   EDBG_FORCE_PUSH  1 = overwrite a differing device binary
 #   EDBG_WAIT        seconds to wait for a device (default 0)
 #   ANDROID_SERIAL   device to use; required when several are attached
@@ -50,7 +50,7 @@ PORT="${EDBG_PORT:-19810}"
 DEVICE_BIN=/data/local/tmp/eDBG
 URL="http://127.0.0.1:${PORT}/mcp"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOCAL_BIN="${EDBG_BIN:-${REPO_DIR}/bin/eDBG_v2.3.0-local4}"
+LOCAL_BIN="${EDBG_BIN:-${REPO_DIR}/bin/eDBG_v2.3.0-local5}"
 EDBG_WAIT="${EDBG_WAIT:-0}"
 ADB_TIMEOUT="${ADB_TIMEOUT:-20}"
 EDBG_LOCK_WAIT="${EDBG_LOCK_WAIT:-120}"
