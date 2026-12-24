@@ -139,13 +139,16 @@ belongs to the call you were following.
 ### When the reported offset looks wrong
 
 You may set a breakpoint at `0x2ad20` and see a hit reported at `0x24d20`. The stop is
-real, but the label is wrong. eDBG remembers where a library was loaded, and doesn't
-notice that it moved when the app restarted. The same goes for the offsets in `list` and
-in the `fp` backtrace.
+real, but the label is wrong. This means the phone runs a build of eDBG from before
+version 1.3.1 of this repo, which doesn't notice that a library moved when the app
+restarted. The offsets in `list` and in the `fp` backtrace are wrong too. Registers and
+the default backtrace are still right.
 
-Registers, memory read through a register, the instructions themselves and the default
-backtrace are still right. `./restore.sh restart` clears the wrong labels until the app
-restarts again.
+To install the bundled build, finish your session and run:
+
+```bash
+EDBG_FORCE_PUSH=1 ./restore.sh restart
+```
 
 ## 6. Continue or finish
 
