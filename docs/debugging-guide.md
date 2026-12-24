@@ -119,6 +119,11 @@ earlier reply, or an offset in a library, such as `0x1234` or `libexample.so+0x1
 Offsets need the build from version 1.3.2 of this repo or newer; older ones can read the
 wrong place.
 
+In a disassembly, the number in `<...>` after a branch, as in
+`CBZ X0, 7100fa67c0<libexample.so+0x47c0>`, is an offset you can use for a breakpoint.
+This needs version 1.3.3 of this repo or newer. Older ones can show a wrong number there
+when the app keeps its library inside the APK.
+
 ### Seeing what a function returns
 
 There is no "step" or "run until return" tool over MCP. Use a second breakpoint instead:

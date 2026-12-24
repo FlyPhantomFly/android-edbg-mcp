@@ -48,6 +48,10 @@ rely on that, because the phone may run another build.
    To break at the return address, use the offset in frame `#01` of the `unwind`
    backtrace plus 4. In builds without this repo's patch 0007, `virtual_offset` at a hit
    and in `list` can be wrong after an app restart; that backtrace is right.
+   In builds without patch 0011, do not reuse the `<lib+0x...>` offset of a branch
+   target in `list`: for a library inside the APK it is a file offset. Call `list` on the
+   absolute target address and take `virtual_offset`. Without patch 0012, `TBZ`/`TBNZ`
+   text is garbled; its `uint64=` is the target.
 6. `continue` for the next hit.
 7. `quit` when finished. It resumes the app and clears breakpoints; the server
    keeps running.

@@ -67,7 +67,7 @@ in more detail.
 | `install-units.sh` | Installs or updates the systemd user units for this checkout |
 | `build.sh`, `patches/` | Reproducible build of eDBG from upstream source with this repo's patches |
 | `unfreeze.sh` | Device-side recovery: SIGCONT every process stuck in T state after eDBG stopped it |
-| `bin/eDBG_v2.3.0-local4` | Device binary (aarch64), built by `build.sh` from the v2.3.0 commit (`00063c9`): listens on loopback only, with a corrected embedded BTF pairing and fuller eBPF verifier logging. Checksum in `SHA256SUMS` |
+| `bin/eDBG_v2.3.0-local5` | Device binary (aarch64), built by `build.sh` from the v2.3.0 commit (`00063c9`): listens on loopback only, with a corrected embedded BTF pairing and fuller eBPF verifier logging. Checksum in `SHA256SUMS` |
 | `bin/edbg-mcp-install_linux_arm64` | Upstream host installer (Linux aarch64, byte-identical to the v2.3.0 release asset). On x86-64 use the matching build unless aarch64 binfmt emulation is configured. For OpenCode V2 use `opencode mcp add`; the installer's OpenCode template writes the older flat `mcp.<name>` shape |
 | `docs/` | The guides listed above |
 | `docs/README_mcp_en.md` | Upstream MCP documentation, kept for reference; local notes at the top flag version differences |
@@ -109,6 +109,7 @@ rebuild also listens on loopback only and prints the full eBPF verifier log when
 a probe fails to load, refuses breakpoints in shared system libraries, keeps
 working after `cancel_run` or `quit` at a stop, and reports correct offsets after
 an app restart. It also reads memory by library offset, tells apps with similar
-names apart, and keeps its library copies in a folder of their own. The changes are
+names apart, keeps its library copies in a folder of their own, and shows correct
+branch targets in a disassembly. The changes are
 in `patches/`. This repo adds the restore and watchdog scripts, the
 systemd units, the rebuilt binary, the guides, and the agent skills.

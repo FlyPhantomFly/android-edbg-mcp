@@ -144,6 +144,20 @@ Addresses can be given in these forms:
   the attached library, or `lib.so+0x1234`. An offset that is not in the library is used
   as an absolute address, so check the `address` field in the reply before you write.
 
+At a branch, `list` shows the target's absolute address and its virtual offset, as in
+`CBZ X0, 7100fa67c0<libfoo.so+0x47c0>`. Calls to imported functions such as `usleep` often
+show an offset in this library instead of the function's name.
+
+Two display bugs are fixed in the bundled build and present in upstream v2.3.0:
+
+- **Wrong offset after a branch target** (patch 0011). For a library inside the APK, the
+  number in `<...>` is a file offset. Do not pass it to `break`: it can be refused or be
+  a different place. The absolute address before it is right: call `list` with it,
+  prefixed with `0x`, and read `virtual_offset`. On the interactive command line, the
+  offsets next to register values have the same bug.
+- **Garbled `TBZ` and `TBNZ`** (patch 0012). These read like `TBZ 5730#0%!(EXTRA
+  uint64=485347628992, ...)`, where `uint64` is the target address in decimal.
+
 Builds without this repo's patch 0009 do not resolve offsets in that second group
 reliably: they can fail, or read the start of the library without an error. Use an
 absolute address or a register there.
@@ -312,7 +326,7 @@ eDBG had to be killed; then use `unfreeze.sh` (see below).
 | Variable | Default | Used by |
 |---|---|---|
 | `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh`, `install-units.sh` |
-| `EDBG_BIN` | `bin/eDBG_v2.3.0-local4` | `restore.sh` — local build to deploy |
+| `EDBG_BIN` | `bin/eDBG_v2.3.0-local5` | `restore.sh` — local build to deploy |
 | `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary; use with `restart` so that it takes effect |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
@@ -385,7 +399,7 @@ do not run it during a live debug session.
 ## Security
 
 The MCP server has no authentication, and whoever reaches it drives the debugger
-as root. The bundled `eDBG_v2.3.0-local4` listens on the phone's loopback only, so
+as root. The bundled `eDBG_v2.3.0-local5` listens on the phone's loopback only, so
 the network cannot reach it. Any app on the phone with network permission still
 can, so stop the daemon when you do not need it.
 

@@ -1,0 +1,18 @@
+Show virtual offsets for libraries inside an APK. Branch targets and registers were
+converted with the APK, not the library, so they kept their file offset.
+
+diff --git a/controller/symbols.go b/controller/symbols.go
+index a437304..4c6f6fa 100644
+--- a/controller/symbols.go
++++ b/controller/symbols.go
+@@ -181,8 +181,8 @@ func (this *Process) GetSymbol(address uint64) string {
+ 
+ 	displayOffset := addressInfo.Offset
+ 
+-	if addressInfo.LibInfo.RealFilePath != "" && config.SHOW_VERTUAL {
+-		convertedOffset, convErr := utils.ConvertFileOffsetToVirtualOffset(addressInfo.LibInfo.RealFilePath, addressInfo.Offset)
++	if addressInfo.LibInfo.LibPath != "" && config.SHOW_VERTUAL {
++		convertedOffset, convErr := utils.ConvertFileOffsetToVirtualOffset(addressInfo.LibInfo.LibPath, addressInfo.Offset)
+ 
+ 		if convErr == nil {
+ 			displayOffset = convertedOffset

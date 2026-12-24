@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.3 - unreleased
+
+To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
+
+### Fixed
+
+- `list` shows the virtual offset of a branch target when the library is inside the APK.
+  It showed the file offset, which `break` refuses or takes for another place. The
+  interactive command line had the same problem next to register values.
+- `TBZ` and `TBNZ` instructions are readable in `list`. Their text was garbled.
+
+### Changed
+
+- The phone binary is now `bin/eDBG_v2.3.0-local5`. Update `EDBG_BIN` if you set it to
+  the old path.
+
 ## 1.3.2 - 2026-12-23
 
 To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
