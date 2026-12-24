@@ -145,6 +145,12 @@ Address forms in v2.3.0 have two traps:
   them an absolute address or a register expression such as `x0`, `sp+0x10` or
   `pc`, and check the `address` field in the reply.
 
+eDBG caches library addresses until it exits. When an app restarts and its library loads
+at another address, `virtual_offset`, `file_offset` and `Location` at a hit, and the
+offsets in `list` and the `fp` backtrace, can be wrong, and `breakpoint_id` can be
+missing. The breakpoint itself is in the right place. Absolute addresses, registers and
+the default `unwind` backtrace are correct. `./restore.sh restart` clears the cache.
+
 In builds without this repo's patch 0005, `cancel_run` or `quit` while the app is
 stopped at a breakpoint leaves eDBG unable to report any later hit, even after a new
 `attach`. Run `./restore.sh restart` to recover.

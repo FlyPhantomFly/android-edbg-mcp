@@ -44,6 +44,9 @@ rely on that, because the phone may run another build.
    Give `examine`, `list`, `dump` and `write_memory` an **absolute address or a
    register expression** (`x0`, `sp+0x10`, `pc`), never a library offset: v2.3.0
    fails on those or resolves them to the wrong address. Check `address` in the reply.
+   After an app restart, `virtual_offset` at a hit and in `list` can be wrong, because
+   eDBG caches old library addresses. Take offsets from the `unwind` backtrace. To break
+   at the return address, use the offset in frame `#01` plus 4.
 6. `continue` for the next hit.
 7. `quit` when finished. It resumes the app and clears breakpoints; the server
    keeps running.
