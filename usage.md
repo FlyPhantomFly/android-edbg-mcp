@@ -2,7 +2,8 @@
 
 This is the reference for the scripts, the debugger tools and the settings. If you are
 new here, start with [Getting started](docs/getting-started.md), then
-[Your first debugging session](docs/debugging-guide.md).
+[Your first debugging session](docs/debugging-guide.md). The
+[advanced walkthrough](docs/advanced-walkthrough.md) shows the tools working together.
 
 ## Bringing the bridge up
 
@@ -134,6 +135,18 @@ was observed with `open` in `libc.so`, and only a reboot helped. The bundled bui
 refuses breakpoints in libraries under `/system`, `/apex`, `/vendor` and similar
 paths; other builds do not.
 
+When the app stops, the instruction at the breakpoint has already run. `info_register`
+shows the values from just before it. A `write_memory` therefore affects the instructions
+after it: to change what an instruction reads, break on an earlier one.
+
+Android suspends an app when the screen turns off or another app is in front. It then
+reaches no breakpoints, and waits run out although `status` says `running`. Wake the phone
+and bring the app to the front.
+
+Thread filters survive `cancel_run`. One added by index belongs to a thread of that process
+and matches nothing after a restart; one added by name keeps working. When several threads
+arrive at the same moment, a session with a filter can occasionally miss a stop.
+
 Addresses can be given in these forms:
 
 - `break` takes a virtual offset. It accepts an absolute address but converts it to a
@@ -263,7 +276,7 @@ that case, download the matching
 
 The installer's OpenCode template writes the older flat `mcp.<name>` shape.
 V2 documents and writes `mcp.servers.<name>`. The flat form still loaded in
-v2.4.5; it has not been retested on later versions, so use `opencode mcp add` or
+v2.6.7, but it may not in later versions, so use `opencode mcp add` or
 the JSON above rather than relying on the fallback.
 
 ```bash
@@ -360,6 +373,7 @@ Shell exports do not reach the systemd user manager. `install-units.sh` stores
 | watchdog unit in `activating` for more than 7 minutes | an old unit without `TimeoutStartSec`: stop it, then run `./install-units.sh` |
 | the whole phone froze after `run`; `adb shell` and `su` hang | a breakpoint in a shared system library stopped every process that uses it: reboot it with `adb reboot`, or by holding the power key if adb is dead too. See [Talking to the debugger](#talking-to-the-debugger) |
 | `run` never reports a hit, though it did earlier | a build without patch 0005, after `cancel_run` or `quit` at a stop: `./restore.sh restart`, or deploy the bundled build |
+| hits stop coming, or never start, while the app is still running | the screen is off or the app is in the background, so Android suspended it: wake the phone, open the app, then `wait_stop` |
 | the connection drops during `cancel_run`, `quit` or the next `run` | the 1.2.0 build exited (log ends with `Quiting eDBG...`): deploy the bundled build |
 | `attach` says `find 2 libs with the same name` | give the full path of the one you want as `library`. In builds without patch 0008, another app with a similar name can cause it: close that app |
 | `status` or `cancel_run` hangs | another call is waiting for a breakpoint; it returns within 90 s |
