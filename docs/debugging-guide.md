@@ -122,17 +122,30 @@ reliable for reading memory in this version of eDBG.
 
 There is no "step" or "run until return" tool over MCP. Use a second breakpoint instead:
 
-1. When the function is hit, note `lr` in the registers. It is the address the function
-   will return to.
-2. Ask for the disassembly at `lr`. Each line of the reply includes its library and
-   `virtual_offset`.
-3. If that library belongs to the app, set a breakpoint at that offset, adding the library
-   name if it isn't the one you attached to. If it is a system library, stop here and
-   don't set it. Put the breakpoint on the function's own `ret` instruction instead.
+1. When the function is hit at its first instruction, ask for the backtrace in its default
+   mode. The line marked `#01` is the caller. Its second number is the virtual offset of
+   the call, and the library name follows it.
+2. Add 4 to that offset. This is where the function will return to: a call at `0x20980`
+   returns to `0x20984`.
+3. If the library belongs to the app, set a breakpoint there, adding the library name if it
+   isn't the one you attached to. If it is a system library such as `libart.so`, don't.
+   Find the function's own `ret` instruction in your disassembler and set the breakpoint
+   on that instead. A function can have more than one.
 4. Continue. At the next stop, `x0` holds the return value.
 
 If the function is used from several places or threads, check that the stop you get
 belongs to the call you were following.
+
+### When the reported offset looks wrong
+
+You may set a breakpoint at `0x2ad20` and see a hit reported at `0x24d20`. The stop is
+real, but the label is wrong. eDBG remembers where a library was loaded, and doesn't
+notice that it moved when the app restarted. The same goes for the offsets in `list` and
+in the `fp` backtrace.
+
+Registers, memory read through a register, the instructions themselves and the default
+backtrace are still right. `./restore.sh restart` clears the wrong labels until the app
+restarts again.
 
 ## 6. Continue or finish
 
