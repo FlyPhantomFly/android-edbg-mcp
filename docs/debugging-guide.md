@@ -114,9 +114,10 @@ is the JNI environment and `x1` is the Java object or class, so the arguments yo
 interested in start at `x2`. A Java `String` arrives as a reference, not as text, so
 reading it with `str` won't show its contents.
 
-For memory, use a register (`x0`, `sp+0x10`, `pc`) or a full address taken from an earlier
-reply. Offsets such as `0x1234` or `libexample.so+0x1234` work for breakpoints but aren't
-reliable for reading memory in this version of eDBG.
+For memory, you can use a register (`x0`, `sp+0x10`, `pc`), a full address taken from an
+earlier reply, or an offset in a library, such as `0x1234` or `libexample.so+0x1234`.
+Offsets need the build from version 1.3.2 of this repo or newer; older ones can read the
+wrong place.
 
 ### Seeing what a function returns
 

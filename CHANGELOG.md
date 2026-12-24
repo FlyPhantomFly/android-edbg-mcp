@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.2 - unreleased
+
+To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
+
+### Fixed
+
+- eDBG no longer mixes up apps whose names start the same way. While
+  `com.example.app.beta` was running, `attach` and `run` could fail for `com.example.app`.
+- `examine`, `list`, `dump`, `write_memory` and `set_symbol` accept library offsets. They
+  could fail, or read the start of the library without an error.
+- eDBG keeps the libraries it copies out of an APK in `/data/local/tmp/edbg-libs/`. It
+  used to write them to `/data/local/tmp/`, over any file of the same name.
+
+### Changed
+
+- The phone binary is now `bin/eDBG_v2.3.0-local4`. Update `EDBG_BIN` if you set it to
+  the old path.
+
 ## 1.3.1 - 2026-12-23
 
 To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.

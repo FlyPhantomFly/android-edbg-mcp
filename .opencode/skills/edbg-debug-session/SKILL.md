@@ -11,11 +11,11 @@ connect, use the `edbg-bridge-ops` skill.
 
 **Never set a breakpoint in a shared system library** (`libc.so`, `libart.so`,
 anything under `/system`, `/apex` or `/vendor`). The probe stops every process
-that reaches the address, including commands eDBG itself needs to resume them. `open` in `libc.so` froze a
-whole phone, including `su` and `adb shell`, and only a reboot is left then. Check
-`library_path` in the `break` reply before `run`: it must be inside the app's own
-directory under `/data/app/`, or `/data/local/tmp/<library>` when eDBG copied the
-library out of the APK. The build in `bin/` refuses such breakpoints; do not
+that reaches the address, including commands eDBG itself needs to resume them.
+`open` in `libc.so` froze a whole phone, including `su` and `adb shell`, and only a
+reboot is left then. Check `library_path` in the `break` reply before `run`: it must be
+inside the app's own directory under `/data/app/`, or under `/data/local/tmp/` when
+eDBG copied the library out of the APK. The build in `bin/` refuses such breakpoints; do not
 rely on that, because the phone may run another build.
 
 ## Before touching the device
@@ -41,9 +41,10 @@ rely on that, because the phone may run another build.
    a short `timeout_ms` such as 20000.
 5. At a hit, inspect: `info_register`, `backtrace` (try `mode: fp` if `unwind`
    gives nothing useful), `examine`, `list`, `info_thread`.
-   Give `examine`, `list`, `dump` and `write_memory` an **absolute address or a
-   register expression** (`x0`, `sp+0x10`, `pc`), never a library offset: v2.3.0
-   fails on those or resolves them to the wrong address. Check `address` in the reply.
+   Give `examine`, `list`, `dump` and `write_memory` an absolute address, a register
+   expression (`x0`, `sp+0x10`, `pc`) or a virtual offset (`0x1234`,
+   `libfoo.so+0x1234`). Builds without this repo's patch 0009 fail on offsets or
+   resolve them to the wrong address. Check `address` in the reply.
    To break at the return address, use the offset in frame `#01` of the `unwind`
    backtrace plus 4. In builds without this repo's patch 0007, `virtual_offset` at a hit
    and in `list` can be wrong after an app restart; that backtrace is right.
@@ -77,6 +78,7 @@ to return to standby with the target and breakpoints kept.
 | `run`/`continue` fails to arm probes | an instruction uprobes cannot patch: move the breakpoint to a nearby instruction. Also more than 20 enabled, or about two dozen created since `attach`: deleted ones still count, so `quit` and start again |
 | Status `exited` | the app crashed or detected the debugger; read logcat, then `cancel_run` |
 | `attach` refused | the target is stopped: `continue` or `quit` first |
+| `attach` finds 2 libraries, or `run` says the app is still running | a build without this repo's patch 0008 and another app whose package name starts the same way: close that app |
 
 ## Guardrails
 
