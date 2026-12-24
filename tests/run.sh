@@ -149,6 +149,15 @@ begin "failed push is explained and leaves the old binary" push-fail
 echo other >"${ST}/bin"; EDBG_FORCE_PUSH=1 restore; rc 1; has "push failed"
 [ "$(cat "${ST}/bin")" = other ] || bad "binary was replaced"; end
 
+begin "push hang is explained and leaves the old binary" push-hang
+# Shorten only the 120 seconds that a push gets.
+mkdir "${ST}/path"
+# shellcheck disable=SC2016  # expanded by the stub, not here
+printf '#!/bin/sh\n[ "$1" != 120 ] || { shift; set -- 1 "$@"; }\nexec %s "$@"\n' "$(command -v timeout)" >"${ST}/path/timeout"
+chmod +x "${ST}/path/timeout"
+echo other >"${ST}/bin"; PATH="${ST}/path:${PATH}" EDBG_FORCE_PUSH=1 restore; rc 1; has "push failed or timed out"
+[ "$(cat "${ST}/bin")" = other ] || bad "binary was replaced"; end
+
 begin "a corrupted push cleans up after itself" push-corrupt
 EDBG_FORCE_PUSH=1; echo other >"${ST}/bin"; export EDBG_FORCE_PUSH; restore; unset EDBG_FORCE_PUSH
 rc 1; [ ! -e "${ST}/bin.new" ] || bad "temporary file left on the phone"; end
@@ -285,7 +294,7 @@ restore restart --force; rc 1; has "still running (pid 42)"; starts 0; end
 
 unit_tests() {
 repo="${WORK}/my repo"   # a path with a space
-mkdir "${repo}"; cp -r "${HERE}/../install-units.sh" "${HERE}/../systemd" "${repo}/"
+mkdir "${repo}"; cp -R "${HERE}/../install-units.sh" "${HERE}/../systemd" "${repo}/"
 # Stub systemctl: only record the calls.
 mkdir "${WORK}/bin"
 # shellcheck disable=SC2016  # expanded by the stub, not here

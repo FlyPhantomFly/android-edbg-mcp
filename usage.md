@@ -94,7 +94,7 @@ After `attach` (some tools also depend on the run state):
 | `run` | **Force-stops the app**, arms the probes, relaunches it with `am start` (optional `activity`), then waits for the first hit. Needs at least one enabled breakpoint |
 | `continue` | Resume and block until the next hit. Not available before the first `run` |
 | `wait_stop` | Keep waiting on the current run without sending another `continue`; use it after a `run`/`continue` timeout |
-| `cancel_run` | After a wait has timed out: stop the probes, resume the app, stay attached with breakpoints intact |
+| `cancel_run` | At a hit or after a wait has timed out: stop the probes, resume the app, stay attached with breakpoints intact |
 | `quit` | Clear the debug context and return to idle; can be called anytime after `attach`; does not stop the server |
 
 Only while stopped at a breakpoint hit:
@@ -134,16 +134,29 @@ was observed with `open` in `libc.so`, and only a reboot helped. The bundled bui
 refuses breakpoints in libraries under `/system`, `/apex`, `/vendor` and similar
 paths; other builds do not.
 
-Address forms in v2.3.0 have two traps:
+Addresses can be given in these forms:
 
-- `break` accepts an absolute address but converts it to a file offset twice. That
-  can fail with `not found in any loadable segment`, or land in the wrong place.
-  Give it the virtual offset instead.
-- `examine`, `list`, `dump` and `write_memory` do not resolve a bare offset or
-  `lib.so+0xOFFSET` reliably: they can fail with `bad address` or `Cannot find
-  address`, or, from reading the source, use the wrong one. Give
-  them an absolute address or a register expression such as `x0`, `sp+0x10` or
-  `pc`, and check the `address` field in the reply.
+- `break` takes a virtual offset. It accepts an absolute address but converts it to a
+  file offset twice, which can fail with `not found in any loadable segment`, or land in
+  the wrong place.
+- `examine`, `list`, `dump`, `write_memory` and `set_symbol` take an absolute address, a
+  register expression such as `x0`, `sp+0x10` or `pc`, or a virtual offset: `0x1234` in
+  the attached library, or `lib.so+0x1234`. An offset that is not in the library is used
+  as an absolute address, so check the `address` field in the reply before you write.
+
+Builds without this repo's patch 0009 do not resolve offsets in that second group
+reliably: they can fail, or read the start of the library without an error. Use an
+absolute address or a register there.
+
+When a library is inside the APK, eDBG works with a copy in
+`/data/local/tmp/edbg-libs/<package>/`. You can delete that folder while eDBG is idle.
+Builds without patch 0010 write the copy to `/data/local/tmp/<library>`, over any file of
+that name.
+
+Builds without patch 0008 mix up apps whose names start the same way, such as
+`com.example.app` and `com.example.app.beta`. While the second one runs, `attach` to the
+first can fail with `find 2 libs with the same name`, and `run` with `still running after
+force-stop`. Close the other app, or deploy the bundled build.
 
 Builds without this repo's patch 0007 cache library addresses until they exit. When an
 app restarts and its library loads at another address, `virtual_offset`, `file_offset`
@@ -299,7 +312,7 @@ eDBG had to be killed; then use `unfreeze.sh` (see below).
 | Variable | Default | Used by |
 |---|---|---|
 | `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh`, `install-units.sh` |
-| `EDBG_BIN` | `bin/eDBG_v2.3.0-local3` | `restore.sh` — local build to deploy |
+| `EDBG_BIN` | `bin/eDBG_v2.3.0-local4` | `restore.sh` — local build to deploy |
 | `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary; use with `restart` so that it takes effect |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
@@ -328,6 +341,7 @@ Shell exports do not reach the systemd user manager. `install-units.sh` stores
 | the whole phone froze after `run`; `adb shell` and `su` hang | a breakpoint in a shared system library stopped every process that uses it: reboot it with `adb reboot`, or by holding the power key if adb is dead too. See [Talking to the debugger](#talking-to-the-debugger) |
 | `run` never reports a hit, though it did earlier | a build without patch 0005, after `cancel_run` or `quit` at a stop: `./restore.sh restart`, or deploy the bundled build |
 | the connection drops during `cancel_run`, `quit` or the next `run` | the 1.2.0 build exited (log ends with `Quiting eDBG...`): deploy the bundled build |
+| `attach` says `find 2 libs with the same name` | give the full path of the one you want as `library`. In builds without patch 0008, another app with a similar name can cause it: close that app |
 | `status` or `cancel_run` hangs | another call is waiting for a breakpoint; it returns within 90 s |
 | daemon won't start | read the device log shown by the script; usually a kernel without eBPF/uprobes, or SELinux state changed after an update |
 | port already in use, or `restore.sh` says the endpoint is unreachable while a daemon exists | a stale daemon on the wrong port or started without `--mcp`: `./restore.sh restart --force` |
@@ -371,7 +385,7 @@ do not run it during a live debug session.
 ## Security
 
 The MCP server has no authentication, and whoever reaches it drives the debugger
-as root. The bundled `eDBG_v2.3.0-local3` listens on the phone's loopback only, so
+as root. The bundled `eDBG_v2.3.0-local4` listens on the phone's loopback only, so
 the network cannot reach it. Any app on the phone with network permission still
 can, so stop the daemon when you do not need it.
 
