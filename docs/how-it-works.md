@@ -51,7 +51,8 @@ Apps can detect that easily. eDBG uses two kernel features instead:
 When the app reaches your breakpoint:
 
 1. The kernel runs eDBG's small program.
-2. That program records the CPU registers and pauses the process.
+2. That program records the CPU registers and pauses the process. The instruction at the
+   breakpoint still finishes before the pause takes effect.
 3. eDBG checks that the process belongs to your app. If not, it resumes it.
 4. eDBG tells your client that the breakpoint was hit, and you can look around.
 5. When you continue, eDBG resumes the app and waits for the next hit.

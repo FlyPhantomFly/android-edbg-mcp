@@ -25,7 +25,7 @@ the stopped-only tools during a review.
 - The device binary loads on the test device; the host installer is a separate
   program and does not need to run there.
 - The installer's OpenCode template writes the older flat `mcp.<name>` shape.
-  OpenCode V2 documents `mcp.servers.<name>`; v2.4.5 still loaded the flat form
+  OpenCode V2 documents `mcp.servers.<name>`; v2.6.7 still loaded the flat form
   here, so test rather than assuming it is ignored.
 - Upstream is ShinoLeah/eDBG. The release asset is a bare ELF, not a zip.
   Tag `v2.3.0` is commit `00063c9`.
@@ -36,6 +36,8 @@ the stopped-only tools during a review.
   hit, `quit` while stopped, attach and run again. A single session misses bugs in
   the state that is left behind.
   Repeat it with an app that hits the breakpoint from several threads at once.
+  Keep the screen on and the app in front: Android freezes background apps, which looks like
+  eDBG losing hits (`wchan` of the threads is `do_freezer_trap`).
 - The known local bugs are BTF pairing (release build) and the kernel-wide
   perf kprobe that SIGSTOPs unrelated processes when a hardware/perf
   breakpoint is used. v2.3.0's MCP mode never creates one; interactive eDBG can.
@@ -47,7 +49,7 @@ the stopped-only tools during a review.
 ## Static checks
 
 ```bash
-for f in restore.sh edbg-bridge-check.sh install-units.sh build.sh; do bash -n "$f"; done   # bash -n checks one file
+for f in restore.sh edbg-bridge-check.sh install-units.sh build.sh examples/walkthrough/build.sh; do bash -n "$f"; done   # bash -n checks one file
 sh -n unfreeze.sh
 tests/run.sh                                                      # stub adb, no phone
 systemd-analyze --user verify systemd/*.service systemd/*.timer
@@ -159,7 +161,7 @@ opencode api GET "/api/skill?location%5Bdirectory%5D=$PWD"
 
 - OpenCode V2's documented config is `mcp.servers.<name>`, and `opencode mcp
   add` writes that shape. The flat `mcp.<name>` + `enabled` form is older and
-  still loaded on v2.4.5 here, but it is not the current recommendation.
+  still loaded on v2.6.7 here, but it is not the current recommendation.
 - In v2.3.0, `--mcp` sets `prefer = "uprobe"` in `main.go`; upstream's claim
   is correct for that tag, and any `--prefer` value is overridden.
   `restore.sh` should still pass `--prefer uprobe` explicitly. Do not repeat the
@@ -178,6 +180,9 @@ opencode api GET "/api/skill?location%5Bdirectory%5D=$PWD"
   `TBZ`/`TBNZ` text. Use a library whose segments have different gaps between virtual and
   file offsets, and one with branch protection (24-byte PLT entries). Test the interactive
   register view too: looking up a data address first used to shift every name.
+- `docs/advanced-walkthrough.md` quotes offsets and output from `examples/walkthrough/`, built
+  with NDK 27.2.12479018. After changing the app or the phone binary, go through the steps
+  again and run `trace.py`.
 - The GitHub release notes repeat security and usage advice; check them too
   (`gh release view`).
 - Skills live in `.opencode/skills/`; each needs a matching symlink in

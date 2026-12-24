@@ -28,6 +28,8 @@ rely on that, because the phone may run another build.
   SHA-256). Offsets are valid for one build only.
 - `run` **force-stops and relaunches the app**. Tell the user if unsaved state
   in the app could matter.
+- Keep the screen on and the app in front (`adb shell input keyevent KEYCODE_WAKEUP`).
+  Android freezes background apps, and then no breakpoint is reached.
 - All clients share one debug context. If `status` shows a target you did not
   attach, ask before calling `attach` or `quit`.
 
@@ -53,6 +55,8 @@ rely on that, because the phone may run another build.
    absolute target address and take `virtual_offset`. Without patch 0012, `TBZ`/`TBNZ`
    text is garbled; its `uint64=` is the target. Without patch 0013, function names in
    `list` can be missing or wrong.
+   The instruction at the breakpoint has already run; the registers are from before it. To
+   change data that an instruction reads, break on an earlier one before `write_memory`.
 6. `continue` for the next hit.
 7. `quit` when finished. It resumes the app and clears breakpoints; the server
    keeps running.
@@ -79,6 +83,8 @@ to return to standby with the target and breakpoints kept.
 |---|---|
 | No hit, though an earlier run did hit | a build without this repo's patch 0005: `cancel_run` or `quit` at a stop breaks later hits until `./restore.sh restart` |
 | No hit | wrong offset or library build, code path not reached, or a thread filter is set (`thread` `list`) |
+| Hits stop, or never start, while the process is alive | the screen is off or the app is in the background; `/proc/<pid>/task/*/wchan` says `do_freezer_trap`. Wake the phone, open the app, `wait_stop` |
+| A single expected hit is missing | a thread filter is set and two threads arrived together: continue and watch the next call |
 | Connection drops around `cancel_run` or `quit` | the 1.2.0 build can exit when several threads hit at once: deploy the bundled build (see edbg-bridge-ops) |
 | `run`/`continue` fails to arm probes | an instruction uprobes cannot patch: move the breakpoint to a nearby instruction. Also more than 20 enabled, or about two dozen created since `attach`: deleted ones still count, so `quit` and start again |
 | Status `exited` | the app crashed or detected the debugger; read logcat, then `cancel_run` |

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.4 - 2026-12-24
+
+Documentation only. The scripts and the phone binary have not changed.
+
+### Added
+
+- [Advanced walkthrough](docs/advanced-walkthrough.md): find a function without a name, read
+  a structure, catch a return value, change memory and trace calls from a script.
+- `examples/walkthrough/`: the small app and the tracing script that the walkthrough uses.
+
+### Changed
+
+- The guides now say that the instruction at a breakpoint has already run when the app
+  stops, so a memory change affects only the instructions after it.
+- The guides now say to keep the screen on and the app in front. Android suspends background
+  apps, and then no breakpoint is reached.
+- Thread filters: what survives a restart, and that a stop can occasionally be missed.
+- The note on OpenCode's older configuration format was checked again with v2.6.7.
+
 ## 1.3.3 - 2026-12-23
 
 To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.

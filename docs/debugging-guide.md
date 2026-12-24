@@ -124,6 +124,10 @@ In a disassembly, the number in `<...>` after a branch, as in
 This needs version 1.3.3 of this repo or newer. Older ones can show a wrong number there
 when the app keeps its library inside the APK.
 
+When the app stops, the instruction at the breakpoint has already run, although the
+registers show the values from just before it. This matters when you change memory: to
+affect what an instruction reads, stop at an earlier one.
+
 ### Seeing what a function returns
 
 There is no "step" or "run until return" tool over MCP. Use a second breakpoint instead:
@@ -187,20 +191,25 @@ Go through these in order:
 
 1. **Did the code run at all?** Repeat the action in the app, or try a function that is
    sure to run.
-2. **Is the offset right?** Check that you subtracted the disassembler's base and that
+2. **Is the phone's screen on and the app in front?** Android suspends apps in the background,
+   and a suspended app never reaches a breakpoint. Hits can also stop in the middle of a
+   session when the screen turns off. Wake the phone, open the app and use `wait_stop`.
+3. **Is the offset right?** Check that you subtracted the disassembler's base and that
    your library comes from the installed version of the app.
-3. **Is the app still running?** Ask for `status`. If the process status is `exited`, the
+4. **Is the app still running?** Ask for `status`. If the process status is `exited`, the
    app crashed or closed itself. `adb logcat` may show why. Call `cancel_run` before you
    try again.
-4. **Is a thread filter set?** With a filter, hits in other threads are ignored. Ask to
+5. **Is a thread filter set?** With a filter, hits in other threads are ignored. Ask to
    list the thread filters. You can only do this while the app is stopped, but `quit`
    always clears them.
-5. **Does it ever hit?** Try an instruction a little further into the function. Not every
+6. **Does it ever hit?** Try an instruction a little further into the function. Not every
    instruction can carry a probe.
 
 Connection problems are covered in [Troubleshooting](../usage.md#troubleshooting).
 
 ## More detail
 
+- [Advanced walkthrough](advanced-walkthrough.md): a complete investigation, with an example
+  app you can build
 - [Tool reference](../usage.md#talking-to-the-debugger): all 22 tools and their limits
 - [How it works](how-it-works.md): what goes on behind the scenes

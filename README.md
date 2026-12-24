@@ -54,6 +54,7 @@ in more detail.
 |---|---|
 | [Getting started](docs/getting-started.md) | Setting up the phone, the bridge and your client, step by step |
 | [Your first debugging session](docs/debugging-guide.md) | Finding a function, stopping there and looking around |
+| [Advanced walkthrough](docs/advanced-walkthrough.md) | Unnamed functions, structures, return values, changing memory and scripting, with an example app to build |
 | [How it works](docs/how-it-works.md) | The parts, what happens at a breakpoint, and a glossary |
 | [Usage](usage.md) | Reference: commands, all debugger tools, settings, [troubleshooting](usage.md#troubleshooting) |
 | [Changelog](CHANGELOG.md) | What changed in each version |
@@ -70,6 +71,7 @@ in more detail.
 | `bin/eDBG_v2.3.0-local6` | Device binary (aarch64), built by `build.sh` from the v2.3.0 commit (`00063c9`): listens on loopback only, with a corrected embedded BTF pairing and fuller eBPF verifier logging. Checksum in `SHA256SUMS` |
 | `bin/edbg-mcp-install_linux_arm64` | Upstream host installer (Linux aarch64, byte-identical to the v2.3.0 release asset). On x86-64 use the matching build unless aarch64 binfmt emulation is configured. For OpenCode V2 use `opencode mcp add`; the installer's OpenCode template writes the older flat `mcp.<name>` shape |
 | `docs/` | The guides listed above |
+| `examples/walkthrough/` | Source of the example app and the tracing script used in the advanced walkthrough |
 | `docs/README_mcp_en.md` | Upstream MCP documentation, kept for reference; local notes at the top flag version differences |
 | `.opencode/skills/` | Agent skills: bridge operations, debug sessions, repo review. `.claude/skills/` symlinks to the same files, so OpenCode and Claude Code share one copy |
 | `tests/run.sh` | Script tests against a stub adb and a mock endpoint; no phone needed. CI runs them with ShellCheck |

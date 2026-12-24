@@ -1,2 +1,5 @@
 # Local session notes and audit reports
 reports/
+
+# Example app build output
+examples/walkthrough/build/
