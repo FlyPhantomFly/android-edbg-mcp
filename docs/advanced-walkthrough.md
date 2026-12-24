@@ -5,7 +5,9 @@ You will find a function that has no name, read a structure from memory, catch t
 function's return value, change the app's data while it runs, and finish with a script that
 does the watching for you.
 
-It assumes you have done [Your first debugging session](debugging-guide.md). Everything
+It assumes you have done [Your first debugging session](debugging-guide.md), and that the
+phone runs the build from version 1.3.5 of this repo or newer. Older ones can miss stops in an
+app like this one, where two threads use the same function. Everything
 below was run on a real phone, and the output is copied from it. Your addresses, process
 numbers and thread numbers will differ.
 
@@ -180,16 +182,13 @@ thread    action=name  value=reader
 continue  timeout_ms=8000
 ```
 
-Three things to know about thread filters:
+Two things to know about thread filters:
 
 - They choose which stops you are told about. The whole app still pauses briefly for the
   others.
 - `cancel_run` keeps them and `quit` clears them. A filter by name still works after the app
   restarts. A filter by index (`action=add`) doesn't, because it belongs to a thread that no
   longer exists.
-- When two threads arrive at the same moment, a filtered session can miss a stop. In our tests
-  that happened in 2 of 26 runs. Don't conclude anything from a single missing stop. Continue
-  and watch the next call.
 
 ## 4. Read a structure
 

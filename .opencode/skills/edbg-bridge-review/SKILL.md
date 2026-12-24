@@ -43,7 +43,7 @@ the stopped-only tools during a review.
   breakpoint is used. v2.3.0's MCP mode never creates one; interactive eDBG can.
 - The upstream clone used for source checks is `~/github/eDBG`; the server is
   `mcp/server.go`.
-- `bin/eDBG_v2.3.0-local6` is the tag plus `patches/`, built by `build.sh`. A
+- `bin/eDBG_v2.3.0-local7` is the tag plus `patches/`, built by `build.sh`. A
   rebuild with the same toolchain must match `SHA256SUMS`.
 
 ## Static checks
@@ -56,7 +56,7 @@ systemd-analyze --user verify systemd/*.service systemd/*.timer
 git ls-files -s
 file bin/*
 sha256sum -c SHA256SUMS
-go version -m bin/eDBG_v2.3.0-local6
+go version -m bin/eDBG_v2.3.0-local7
 ```
 
 `bin/edbg-mcp-install_linux_arm64` must be mode `100755`; a `644` file makes
@@ -105,7 +105,7 @@ With several devices attached, `export ANDROID_SERIAL=<serial>` first.
 adb devices
 adb shell "su -c 'pidof eDBG'"
 adb shell "su -c 'md5sum /data/local/tmp/eDBG'"
-md5sum bin/eDBG_v2.3.0-local6
+md5sum bin/eDBG_v2.3.0-local7
 ./install-units.sh --dry-run
 ./restore.sh status
 adb shell "su -c 'tr \"\\0\" \" \" < /proc/<pid>/cmdline; echo'"
@@ -180,6 +180,10 @@ opencode api GET "/api/skill?location%5Bdirectory%5D=$PWD"
   `TBZ`/`TBNZ` text. Use a library whose segments have different gaps between virtual and
   file offsets, and one with branch protection (24-byte PLT entries). Test the interactive
   register view too: looking up a data address first used to shift every name.
+- A thread must stop at the breakpoint it reports, also when two threads hit together (patch
+  0015). Compare the last field of `/proc/<pid>/task/<tid>/syscall`, the real position, with
+  the instruction after the breakpoint. Upstream v2.3.0 failed this at 14 of 98 stops with
+  two threads in lockstep; the bundled build at 0 of 232.
 - `docs/advanced-walkthrough.md` quotes offsets and output from `examples/walkthrough/`, built
   with NDK 27.2.12479018. After changing the app or the phone binary, go through the steps
   again and run `trace.py`.

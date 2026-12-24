@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.5 - 2026-12-24
+
+To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
+
+### Fixed
+
+- A thread that hits a breakpoint stops right there. When several threads hit breakpoints at
+  the same moment, one could run on before it stopped. eDBG then reported a place the thread
+  had already left, and missed the breakpoints it passed. This also explains the missed stops
+  that 1.3.4 described as a limit of thread filters.
+
+### Changed
+
+- The phone binary is now `bin/eDBG_v2.3.0-local7`. Update `EDBG_BIN` if you set it to
+  the old path.
+
 ## 1.3.4 - 2026-12-24
 
 Documentation only. The scripts and the phone binary have not changed.
