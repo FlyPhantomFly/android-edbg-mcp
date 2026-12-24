@@ -10,10 +10,15 @@ To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
   It showed the file offset, which `break` refuses or takes for another place. The
   interactive command line had the same problem next to register values.
 - `TBZ` and `TBNZ` instructions are readable in `list`. Their text was garbled.
+- Calls to imported functions show the function's name in `list`. It was missing for
+  libraries whose virtual and file offsets differ. On the interactive command line, names
+  could also appear on the wrong function.
+- Addresses in every part of a library inside the APK get the right offset. Constants, for
+  example, could get one that belongs to another part of the library.
 
 ### Changed
 
-- The phone binary is now `bin/eDBG_v2.3.0-local5`. Update `EDBG_BIN` if you set it to
+- The phone binary is now `bin/eDBG_v2.3.0-local6`. Update `EDBG_BIN` if you set it to
   the old path.
 
 ## 1.3.2 - 2026-12-23

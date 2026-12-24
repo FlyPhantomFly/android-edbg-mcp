@@ -51,7 +51,8 @@ rely on that, because the phone may run another build.
    In builds without patch 0011, do not reuse the `<lib+0x...>` offset of a branch
    target in `list`: for a library inside the APK it is a file offset. Call `list` on the
    absolute target address and take `virtual_offset`. Without patch 0012, `TBZ`/`TBNZ`
-   text is garbled; its `uint64=` is the target.
+   text is garbled; its `uint64=` is the target. Without patch 0013, function names in
+   `list` can be missing or wrong.
 6. `continue` for the next hit.
 7. `quit` when finished. It resumes the app and clears breakpoints; the server
    keeps running.
