@@ -144,8 +144,7 @@ reaches no breakpoints, and waits run out although `status` says `running`. Wake
 and bring the app to the front.
 
 Thread filters survive `cancel_run`. One added by index belongs to a thread of that process
-and matches nothing after a restart; one added by name keeps working. When several threads
-arrive at the same moment, a session with a filter can occasionally miss a stop.
+and matches nothing after a restart; one added by name keeps working.
 
 Addresses can be given in these forms:
 
@@ -176,6 +175,12 @@ These display bugs are fixed in the bundled build and present in upstream v2.3.0
   address when a name looks out of place.
 - **Wrong offsets in part of a library inside the APK** (patch 0014). Addresses in one
   segment, such as constants, can get offsets that belong to another.
+
+Builds without this repo's patch 0015 can report a stop where the app no longer is. When
+several threads hit breakpoints at the same moment, the one you are told about can run on
+for a moment before it stops. The registers are from the breakpoint, but memory may have
+changed since, and breakpoints the thread passed meanwhile are missed. In a test with two
+threads this affected about one stop in eight. Deploy the bundled build.
 
 Builds without this repo's patch 0009 do not resolve offsets reliably in `examine`,
 `list`, `dump`, `write_memory` and `set_symbol`: they can fail, or read the start of the
@@ -345,7 +350,7 @@ eDBG had to be killed; then use `unfreeze.sh` (see below).
 | Variable | Default | Used by |
 |---|---|---|
 | `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh`, `install-units.sh` |
-| `EDBG_BIN` | `bin/eDBG_v2.3.0-local6` | `restore.sh` — local build to deploy |
+| `EDBG_BIN` | `bin/eDBG_v2.3.0-local7` | `restore.sh` — local build to deploy |
 | `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary; use with `restart` so that it takes effect |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
@@ -374,6 +379,7 @@ Shell exports do not reach the systemd user manager. `install-units.sh` stores
 | the whole phone froze after `run`; `adb shell` and `su` hang | a breakpoint in a shared system library stopped every process that uses it: reboot it with `adb reboot`, or by holding the power key if adb is dead too. See [Talking to the debugger](#talking-to-the-debugger) |
 | `run` never reports a hit, though it did earlier | a build without patch 0005, after `cancel_run` or `quit` at a stop: `./restore.sh restart`, or deploy the bundled build |
 | hits stop coming, or never start, while the app is still running | the screen is off or the app is in the background, so Android suspended it: wake the phone, open the app, then `wait_stop` |
+| a single stop is missing in an app with several threads | a build without patch 0015: deploy the bundled build with `EDBG_FORCE_PUSH=1 ./restore.sh restart` |
 | the connection drops during `cancel_run`, `quit` or the next `run` | the 1.2.0 build exited (log ends with `Quiting eDBG...`): deploy the bundled build |
 | `attach` says `find 2 libs with the same name` | give the full path of the one you want as `library`. In builds without patch 0008, another app with a similar name can cause it: close that app |
 | `status` or `cancel_run` hangs | another call is waiting for a breakpoint; it returns within 90 s |
@@ -419,7 +425,7 @@ do not run it during a live debug session.
 ## Security
 
 The MCP server has no authentication, and whoever reaches it drives the debugger
-as root. The bundled `eDBG_v2.3.0-local6` listens on the phone's loopback only, so
+as root. The bundled `eDBG_v2.3.0-local7` listens on the phone's loopback only, so
 the network cannot reach it. Any app on the phone with network permission still
 can, so stop the daemon when you do not need it.
 

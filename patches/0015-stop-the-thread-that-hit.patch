@@ -1,0 +1,20 @@
+Stop the thread that hits a breakpoint at that breakpoint.
+
+The stop signal went to the whole process. With several threads, another one could take
+it first, and the thread that hit ran on for up to about a millisecond. The registers then
+described a place it had left, and breakpoints it passed meanwhile were missed. A signal to
+the thread itself is handled before it returns to the app; it still stops every thread.
+
+--- a/ebpf_module/ebpf_module.c
++++ b/ebpf_module/ebpf_module.c
+@@ -39,7 +39,9 @@
+     bpf_probe_read_kernel(&data->pc, sizeof(data->pc), &ctx->pc);
+     bpf_probe_read_kernel(&data->pstate, sizeof(data->pstate), &ctx->pstate);
+     bpf_perf_event_output(ctx, &events, BPF_F_CURRENT_CPU, data, sizeof(struct data_t));
+-    bpf_send_signal(19);
++    // Signal this thread, not the process: another thread could take a process-wide
++    // signal first, and this one would run on past the breakpoint until it stops.
++    bpf_send_signal_thread(19);
+     return 0;   
+ }
+ 
