@@ -1,0 +1,20 @@
+Cache a library inside an APK by segment. One segment stood for the whole library, so
+addresses in the others got wrong offsets.
+
+diff --git a/controller/addresshelper.go b/controller/addresshelper.go
+index 278e00c..10a334a 100644
+--- a/controller/addresshelper.go
++++ b/controller/addresshelper.go
+@@ -134,9 +134,9 @@ func (this *ProcMaps) ParseAbsoluteAddress(process *Process, address uint64) (*A
+ 
+ 							process.addresses.libs = append(process.addresses.libs, &CachedLibInfo{
+ 								LibInfo:    lib,
+-								BaseAddr:   seg.baseAddr + uint64(offset) - seg.off,
+-								EndAddr:    seg.baseAddr + uint64(offset) + f.UncompressedSize64 - seg.off,
+-								Offset:     0,
++								BaseAddr:   seg.baseAddr,
++								EndAddr:    seg.endAddr,
++								Offset:     seg.off - uint64(offset),
+ 								Permission: seg.permission,
+ 							})
+ 

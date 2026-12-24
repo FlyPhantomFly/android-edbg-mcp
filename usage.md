@@ -145,10 +145,10 @@ Addresses can be given in these forms:
   as an absolute address, so check the `address` field in the reply before you write.
 
 At a branch, `list` shows the target's absolute address and its virtual offset, as in
-`CBZ X0, 7100fa67c0<libfoo.so+0x47c0>`. Calls to imported functions such as `usleep` often
-show an offset in this library instead of the function's name.
+`CBZ X0, 7100fa67c0<libfoo.so+0x47c0>`. If the target is an exported or imported function,
+its name is shown instead of the offset, as in `BL 7100fa6cb0<usleep>`.
 
-Two display bugs are fixed in the bundled build and present in upstream v2.3.0:
+These display bugs are fixed in the bundled build and present in upstream v2.3.0:
 
 - **Wrong offset after a branch target** (patch 0011). For a library inside the APK, the
   number in `<...>` is a file offset. Do not pass it to `break`: it can be refused or be
@@ -157,10 +157,16 @@ Two display bugs are fixed in the bundled build and present in upstream v2.3.0:
   offsets next to register values have the same bug.
 - **Garbled `TBZ` and `TBNZ`** (patch 0012). These read like `TBZ 5730#0%!(EXTRA
   uint64=485347628992, ...)`, where `uint64` is the target address in decimal.
+- **Missing or wrong function names** (patch 0013). Calls to imported functions can show
+  an offset, and on the interactive command line a name can appear on a different
+  function. Only libraries whose virtual and file offsets differ are affected. Go by the
+  address when a name looks out of place.
+- **Wrong offsets in part of a library inside the APK** (patch 0014). Addresses in one
+  segment, such as constants, can get offsets that belong to another.
 
-Builds without this repo's patch 0009 do not resolve offsets in that second group
-reliably: they can fail, or read the start of the library without an error. Use an
-absolute address or a register there.
+Builds without this repo's patch 0009 do not resolve offsets reliably in `examine`,
+`list`, `dump`, `write_memory` and `set_symbol`: they can fail, or read the start of the
+library without an error. Use an absolute address or a register there.
 
 When a library is inside the APK, eDBG works with a copy in
 `/data/local/tmp/edbg-libs/<package>/`. You can delete that folder while eDBG is idle.
@@ -326,7 +332,7 @@ eDBG had to be killed; then use `unfreeze.sh` (see below).
 | Variable | Default | Used by |
 |---|---|---|
 | `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh`, `install-units.sh` |
-| `EDBG_BIN` | `bin/eDBG_v2.3.0-local5` | `restore.sh` — local build to deploy |
+| `EDBG_BIN` | `bin/eDBG_v2.3.0-local6` | `restore.sh` — local build to deploy |
 | `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary; use with `restart` so that it takes effect |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
@@ -399,7 +405,7 @@ do not run it during a live debug session.
 ## Security
 
 The MCP server has no authentication, and whoever reaches it drives the debugger
-as root. The bundled `eDBG_v2.3.0-local5` listens on the phone's loopback only, so
+as root. The bundled `eDBG_v2.3.0-local6` listens on the phone's loopback only, so
 the network cannot reach it. Any app on the phone with network permission still
 can, so stop the daemon when you do not need it.
 
