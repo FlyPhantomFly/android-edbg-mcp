@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.1 - unreleased
+
+To replace the build on the phone: `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
+
+### Fixed
+
+- eDBG no longer reports wrong offsets, or leaves out the breakpoint number, after an
+  app restart. It kept using library addresses from the earlier run. Names given with
+  `set_symbol` now also end with the app process they were set in.
+
+### Changed
+
+- The phone binary is now `bin/eDBG_v2.3.0-local3`. Update `EDBG_BIN` if you set it to
+  the old path.
+
+### Added
+
+- Beginner guides in `docs/`: getting started, a first debugging session, and how it works.
+
 ## 1.3.0 - 2026-12-22
 
 Run `./install-units.sh` to update the systemd units.

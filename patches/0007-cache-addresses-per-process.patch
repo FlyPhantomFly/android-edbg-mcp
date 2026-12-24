@@ -1,0 +1,120 @@
+Look up addresses per process. Library addresses and symbol names were cached until
+eDBG exited, so after an app restart the offsets at a hit, in list and in the fp
+backtrace could be wrong.
+
+diff --git a/controller/addresshelper.go b/controller/addresshelper.go
+index b9bd5a9..1c3c54f 100644
+--- a/controller/addresshelper.go
++++ b/controller/addresshelper.go
+@@ -25,7 +25,24 @@ type CachedLibInfo struct {
+ 	Permission string
+ }
+ 
+-var DoneLib []*CachedLibInfo
++// addressCache holds what is known about addresses in one process. Another process,
++// such as the same app after a restart, has its libraries elsewhere.
++type addressCache struct {
++	libs    []*CachedLibInfo
++	symbols map[uint64]string
++}
++
++// SetWorkPid selects the process being debugged, and its cached addresses.
++func (this *Process) SetWorkPid(pid uint32) {
++	this.WorkPid = pid
++	cache, ok := this.caches[pid]
++	if !ok {
++		cache = &addressCache{symbols: make(map[uint64]string)}
++		this.caches[pid] = cache
++	}
++	this.addresses = cache
++	this.Symbols = cache.symbols
++}
+ 
+ func NewAddress(libInfo *LibraryInfo, offset uint64) *Address {
+ 	return &Address{
+@@ -48,7 +65,7 @@ func Equals(a *Address, b *Address) bool {
+ }
+ 
+ func (this *Process) ParseAddress(address uint64) (*Address, error) {
+-	for _, lib := range DoneLib {
++	for _, lib := range this.addresses.libs {
+ 		if lib.BaseAddr <= address && address < lib.EndAddr {
+ 			return &Address{
+ 				Absolute:   address,
+@@ -62,7 +79,7 @@ func (this *Process) ParseAddress(address uint64) (*Address, error) {
+ }
+ 
+ func (this *Process) ParseIdaAddress(address uint64) (*Address, error) {
+-	for _, lib := range DoneLib {
++	for _, lib := range this.addresses.libs {
+ 		if lib.BaseAddr <= address && address < lib.EndAddr {
+ 			return &Address{
+ 				Absolute:   address,
+@@ -130,7 +147,7 @@ func (this *ProcMaps) ParseAbsoluteAddress(process *Process, address uint64) (*A
+ 								srcFile.Close()
+ 							}
+ 
+-							DoneLib = append(DoneLib, &CachedLibInfo{
++							process.addresses.libs = append(process.addresses.libs, &CachedLibInfo{
+ 								LibInfo:    lib,
+ 								BaseAddr:   seg.baseAddr + uint64(offset) - seg.off,
+ 								EndAddr:    seg.baseAddr + uint64(offset) + f.UncompressedSize64 - seg.off,
+@@ -162,7 +179,7 @@ func (this *ProcMaps) ParseAbsoluteAddress(process *Process, address uint64) (*A
+ 				if err != nil {
+ 					return &Address{}, err
+ 				}
+-				DoneLib = append(DoneLib, &CachedLibInfo{
++				process.addresses.libs = append(process.addresses.libs, &CachedLibInfo{
+ 					LibInfo:    res.LibInfo,
+ 					BaseAddr:   seg.baseAddr,
+ 					EndAddr:    seg.endAddr,
+@@ -211,7 +228,7 @@ func (this *Process) GetAbsoluteAddress(address *Address) (uint64, error) {
+ 		return address.Absolute, nil
+ 	}
+ 	libInfo := address.LibInfo
+-	for _, lib := range DoneLib {
++	for _, lib := range this.addresses.libs {
+ 		if lib.LibInfo.LibName == libInfo.LibName && lib.BaseAddr+address.Offset < lib.EndAddr {
+ 			return lib.BaseAddr + address.Offset, nil
+ 		}
+diff --git a/controller/process.go b/controller/process.go
+index 6e65fc2..729be4c 100644
+--- a/controller/process.go
++++ b/controller/process.go
+@@ -26,7 +26,9 @@ type Process struct {
+ 	Threads map[uint32][]*Thread
+ 	MapsUpToDate map[uint32]bool
+ 	ThreadsUpToDate map[uint32]bool
+-	Symbols map[uint64]string
++	Symbols map[uint64]string // of the current process, see SetWorkPid
++	caches map[uint32]*addressCache
++	addresses *addressCache
+ }
+ 
+ func CreateProcess(packageName string) (*Process, error) {
+@@ -35,10 +37,10 @@ func CreateProcess(packageName string) (*Process, error) {
+ 	process.MapsUpToDate = make(map[uint32]bool)
+ 	process.ThreadsUpToDate = make(map[uint32]bool)
+ 	process.Threads = make(map[uint32][]*Thread)
+-	process.Symbols = make(map[uint64]string)
++	process.caches = make(map[uint32]*addressCache)
+ 	process.PackageName = packageName
+ 	process.Context = &ProcessContext{}
+-	process.WorkPid = 0
++	process.SetWorkPid(0)
+ 	err := process.GetExecPath()
+ 	if err != nil {
+ 		return &Process{}, err
+diff --git a/event/listener.go b/event/listener.go
+index b7f2a02..bf0b5ff 100644
+--- a/event/listener.go
++++ b/event/listener.go
+@@ -158,7 +158,7 @@ func (this *EventListener) WorkEvent(event hit) {
+ 
+ 	for _, ablepid := range process.PidList {
+ 		if this.pid == ablepid {
+-			process.WorkPid = this.pid
++			process.SetWorkPid(this.pid)
+ 			process.StoppedPID(this.pid)
+ 			if this.client.BrkManager.TempBreakTid != 0 {
+ 				// 临时断点判断线程 ID

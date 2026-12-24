@@ -106,7 +106,7 @@ Only while stopped at a breakpoint hit:
 | `list` | Disassemble at the current or a given address |
 | `backtrace` | Call stack (`unwind` or `fp` mode) |
 | `info_register` / `info_thread` | Registers, threads |
-| `set_symbol` | Name an address |
+| `set_symbol` | Name an address. `list` shows the name at branches to it, until the app restarts |
 | `write_memory` | Write hex bytes into memory |
 | `thread` | Thread filters: `list` them, `add` by thread index, add by `name`, `del` by filter index, or clear them with `all`. `info_thread` shows both kinds of index |
 
@@ -145,11 +145,12 @@ Address forms in v2.3.0 have two traps:
   them an absolute address or a register expression such as `x0`, `sp+0x10` or
   `pc`, and check the `address` field in the reply.
 
-eDBG caches library addresses until it exits. When an app restarts and its library loads
-at another address, `virtual_offset`, `file_offset` and `Location` at a hit, and the
-offsets in `list` and the `fp` backtrace, can be wrong, and `breakpoint_id` can be
-missing. The breakpoint itself is in the right place. Absolute addresses, registers and
-the default `unwind` backtrace are correct. `./restore.sh restart` clears the cache.
+Builds without this repo's patch 0007 cache library addresses until they exit. When an
+app restarts and its library loads at another address, `virtual_offset`, `file_offset`
+and `Location` at a hit, and the offsets in `list` and the `fp` backtrace, can be wrong,
+and `breakpoint_id` can be missing. The breakpoint itself is in the right place. Absolute
+addresses, registers and the default `unwind` backtrace are correct. Deploy the bundled
+build with `EDBG_FORCE_PUSH=1 ./restore.sh restart`.
 
 In builds without this repo's patch 0005, `cancel_run` or `quit` while the app is
 stopped at a breakpoint leaves eDBG unable to report any later hit, even after a new
@@ -298,7 +299,7 @@ eDBG had to be killed; then use `unfreeze.sh` (see below).
 | Variable | Default | Used by |
 |---|---|---|
 | `EDBG_PORT` | `19810` | `restore.sh`, `edbg-bridge-check.sh`, `install-units.sh` |
-| `EDBG_BIN` | `bin/eDBG_v2.3.0-local2` | `restore.sh` — local build to deploy |
+| `EDBG_BIN` | `bin/eDBG_v2.3.0-local3` | `restore.sh` — local build to deploy |
 | `EDBG_FORCE_PUSH` | `0` | `restore.sh` — replace a differing device binary; use with `restart` so that it takes effect |
 | `EDBG_WAIT` | `0` | `restore.sh` — seconds to wait for a device |
 | `ADB_TIMEOUT` | `20` | `restore.sh` — seconds allowed per adb call; pushes always get 120 |
@@ -370,7 +371,7 @@ do not run it during a live debug session.
 ## Security
 
 The MCP server has no authentication, and whoever reaches it drives the debugger
-as root. The bundled `eDBG_v2.3.0-local2` listens on the phone's loopback only, so
+as root. The bundled `eDBG_v2.3.0-local3` listens on the phone's loopback only, so
 the network cannot reach it. Any app on the phone with network permission still
 can, so stop the daemon when you do not need it.
 

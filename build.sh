@@ -21,7 +21,7 @@ BTF1=rock5b-5.10-f9d1b1529-arm64.btf MIN1=rock5b-5.10-arm64_min.btf
 BTF2=a12-5.10-arm64.btf MIN2=a12-5.10-arm64_min.btf
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT="$(realpath -m "${1:-${REPO_DIR}/bin/eDBG_v2.3.0-local2}")"
+OUT="$(realpath -m "${1:-${REPO_DIR}/bin/eDBG_v2.3.0-local3}")"
 : "${EDBG_SRC:?set EDBG_SRC to an eDBG checkout}"
 : "${ANDROID_NDK:?set ANDROID_NDK to an NDK directory}"
 CC="$(echo "${ANDROID_NDK}"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android29-clang)"
