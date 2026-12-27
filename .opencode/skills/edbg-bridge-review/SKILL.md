@@ -187,6 +187,8 @@ opencode api GET "/api/skill?location%5Bdirectory%5D=$PWD"
 - `docs/advanced-walkthrough.md` quotes offsets and output from `examples/walkthrough/`, built
   with NDK 27.2.12479018. After changing the app or the phone binary, go through the steps
   again and run `trace.py`.
+- The `edbg-mcp-count-sync` skill compares the stated number of tools with the
+  running server, and covers the GitHub description.
 - The GitHub release notes repeat security and usage advice; check them too
   (`gh release view`).
 - Skills live in `.opencode/skills/`; each needs a matching symlink in
